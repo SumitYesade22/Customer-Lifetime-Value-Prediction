@@ -1,0 +1,9 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+data/**
+!data/**/
+!data/README.md
+.ipynb_checkpoints/
+.pytest_cache/
