@@ -84,31 +84,33 @@ Features use only the 12 months before the cutoff. The target uses only the 12 m
 
 | Purpose | Cutoff | Features | Target |
 |---|---|---|---|
-| Train | 1 Jan 2022 | 2021 | 2022 |
+| Train | 1 Jan, 1 Apr, 1 Jul and 1 Oct 2022 | 12 months before | 12 months after |
 | Train | 1 Jan 2023 | 2022 | 2023 |
 | Validation | 1 Jan 2024 | 2023 | 2024 |
 | **Test (used once)** | 1 Jan 2025 | 2024 | 2025 |
 
 - All choices are made on validation. The chosen model is then refitted on the training and validation rows and tested once.
-- The same customer can appear at several cutoffs. That is not leakage, because each row uses only its own past.
+- The same customer can appear at several cutoffs. That is not leakage, because each row uses only its own past. In cross-validation, all rows of one customer stay in the same fold.
+- No training target goes past 31 Dec 2023, so training never sees the validation year.
+- Test rows are saved in a separate file, `features_test.parquet`.
 - An automated test changes data after the cutoff and checks that no feature changes.
 
 ## 7. Features
 
-- **RFM:** recency, frequency, monetary, tenure
-- **Behaviour:** average order value, average gap between orders, recency divided by usual gap
-- **Trend:** spend in the last 90 days vs. the previous 90
-- **Basket:** items per order, different categories bought
-- **Returns:** return rate
-- **Discount habit:** share of orders with a discount, average discount, coupon use, full-price orders
-- **Season:** share of spend near festivals and on store-sale days
-- **Service:** support tickets, average satisfaction
-- **Customer:** city tier, acquisition channel, age, main payment method and channel
-- **Flags:** `is_one_time_buyer`, `is_bulk_buyer`
+Built in `05_features.ipynb`. Feature selection decides which ones stay.
+
+- **How often:** orders, active months
+- **How much:** net spend, average order value, spend in the last 90 days
+- **How recent:** days since last order, and that divided by the usual gap
+- **Trend:** spend in the last 90 days minus the 90 days before
+- **Basket:** categories bought, units per order, favourite category
+- **Discount habit:** average discount, share of orders with a coupon, share on store-sale days
+- **Returns and service:** return rate, support tickets per order
+- **Customer:** GST number, tenure, city tier, acquisition channel, main payment method
 
 Only past behaviour is used. A future store sale is unknown until its `announced_date`. For one-time buyers the order gap stays missing, because zero would wrongly mean "buys constantly".
 
-For monthly cutoffs, the number of Diwalis in the target window is also needed: Diwali moves between October and November, so 12 months can contain zero, one or two. Each yearly cutoff above contains exactly one.
+For monthly cutoffs, the number of Diwalis in the target window is also needed: Diwali moves between October and November, so 12 months can contain zero, one or two. Each cutoff above contains exactly one.
 
 ## 8. Segments
 
