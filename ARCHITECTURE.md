@@ -97,7 +97,7 @@ Features use only the 12 months before the cutoff. The target uses only the 12 m
 
 ## 7. Features
 
-Built in `05_features.ipynb`. Feature selection decides which ones stay.
+21 features are built in `05_features.ipynb`. `06_feature_selection.ipynb` keeps 8 of them, using training rows only: orders, spend, spend in the last 90 days, days since last order, late ratio, tenure, units per order and GST number. This is checked again on validation.
 
 - **How often:** orders, active months
 - **How much:** net spend, average order value, spend in the last 90 days
@@ -114,7 +114,7 @@ For monthly cutoffs, the number of Diwalis in the target window is also needed: 
 
 ## 8. Segments
 
-Log transform, scale, then K-Means on RFM. K is chosen with the elbow method, silhouette score and business meaning. It is fitted on training data only. Segments are named after looking at them.
+K-Means on RFM, in `07_segments.ipynb`. Orders and spend are logged (spend below 100 rupees counts as 100), recency is not, then all three are scaled. K is chosen with the elbow method, silhouette score and business meaning: 4 groups, named Champions, Regulars, New or occasional, and Lapsed. It is fitted on training data only. Segments are named after looking at them.
 
 ## 9. Models
 
