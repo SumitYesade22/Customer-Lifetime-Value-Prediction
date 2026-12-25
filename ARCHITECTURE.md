@@ -119,10 +119,14 @@ K-Means on RFM, in `07_segments.ipynb`. Orders and spend are logged (spend below
 ## 9. Models
 
 1. **Baseline:** next 12 months = last 12 months
-2. **Random Forest**
-3. **LightGBM**
+2. **Lasso, Random Forest and a small neural network** for comparison
+3. **LightGBM with Tweedie loss** (chosen, in `08_models.ipynb`)
 
-Models are trained on the log of the target, because a few customers spend far more than the rest. Totals are checked afterwards, since converting back from logs tends to predict too low.
+The target stays in rupees. Training on the log ranks customers well, but its total was only about a third of the real revenue on validation. Tweedie loss is made for amounts with many zeros and a few very large values, and it gets both the ranking and the total reasonably right.
+
+The model uses the 8 selected features. All 21 were under 2% better on MAE, which is not worth keeping 13 more columns. The saved model is trained on train and validation together (`clv_model.joblib`).
+
+Lasso, Random Forest and LightGBM were also tuned on training folds. The wider LightGBM search lowered MAE only by predicting lower and ranked customers slightly worse, so the simpler grid setting is kept.
 
 **Segment experiment, judged on validation**
 
@@ -132,7 +136,7 @@ Models are trained on the log of the target, because a few customers spend far m
 | B | One model with segment as a feature |
 | C | A separate model for each segment |
 
-C is chosen only if it clearly wins. A segment with fewer than about 500 training rows uses the global model (a starting threshold to test).
+Result: A. B changed almost nothing, and C was about 1% better on MAE but slightly worse on ranking, which is not a clear win for four models.
 
 ## 10. Evaluation
 
