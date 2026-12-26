@@ -29,23 +29,43 @@ def test_cutoff_is_the_first_day_after_the_last_complete_month():
 
 
 def test_one_prediction_for_each_recent_customer():
-    result = monthly_run.predict_month(tables, cutoff, model, segment_model)
+    data, result = monthly_run.predict_month(tables, cutoff, model, segment_model)
 
+    assert list(data["customer_id"]) == list(result["customer_id"])
+    assert result["model_version"].nunique() == 1
     assert list(result["customer_id"]) == ["C1", "C2"]
     assert result["segment"].notna().all()
     assert (result["predicted_spend"] >= 0).all()
 
 
 def test_running_a_month_again_makes_no_duplicates(tmp_path):
-    result = monthly_run.predict_month(tables, cutoff, model, segment_model)
+    data, result = monthly_run.predict_month(tables, cutoff, model, segment_model)
+    store = io.FileStore(tmp_path, tmp_path)
 
-    monthly_run.save_predictions(result, cutoff, tmp_path)
-    monthly_run.save_predictions(result, cutoff, tmp_path)
+    store.save_month(data, result, cutoff)
+    store.save_month(data, result, cutoff)
 
     assert len(list(tmp_path.iterdir())) == 1
-    assert len(io.load_table("predictions_2023_01_01", tmp_path)) == 2
+    assert len(store.load_predictions(cutoff)) == 2
+    assert store.load_predictions(pd.Timestamp("2022-01-01")) is None
 
 
 def test_month_without_complete_data_is_refused():
     with pytest.raises(ValueError):
         monthly_run.predict_month(tables, pd.Timestamp("2030-01-01"), model, segment_model)
+
+
+def test_a_failed_run_is_logged():
+    log = []
+
+    class BrokenStore:
+        def load_raw_tables(self):
+            raise ValueError("new values in city")
+
+        def log_run(self, cutoff, status, customers=None, message=None):
+            log.append((status, message))
+
+    with pytest.raises(ValueError):
+        monthly_run.run(BrokenStore(), model, segment_model)
+
+    assert log == [("failed", "new values in city")]

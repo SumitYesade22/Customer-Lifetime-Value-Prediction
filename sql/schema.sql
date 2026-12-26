@@ -113,11 +113,23 @@ CREATE TABLE IF NOT EXISTS predictions (
 CREATE TABLE IF NOT EXISTS model_metrics (
     model_version  TEXT NOT NULL,
     cutoff         DATE NOT NULL,
+    months         INTEGER NOT NULL,
     spearman       DOUBLE PRECISION,
     top10_share    DOUBLE PRECISION,
     mae            DOUBLE PRECISION,
     total_ratio    DOUBLE PRECISION,
-    PRIMARY KEY (model_version, cutoff)
+    PRIMARY KEY (model_version, cutoff, months)
+);
+
+CREATE TABLE IF NOT EXISTS drift_checks (
+    cutoff     DATE NOT NULL,
+    kind       TEXT NOT NULL,
+    measure    TEXT NOT NULL,
+    last_year  DOUBLE PRECISION,
+    this_year  DOUBLE PRECISION,
+    change     DOUBLE PRECISION,
+    warning    BOOLEAN,
+    PRIMARY KEY (cutoff, kind, measure)
 );
 
 CREATE TABLE IF NOT EXISTS pipeline_runs (

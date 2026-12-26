@@ -216,7 +216,8 @@ The database keeps the **raw** input tables, and every run cleans them with `cle
 | `calendar_events` | Input | Event |
 | `customer_features` | Output | Customer + cutoff |
 | `predictions` | Output | Customer + cutoff + model version |
-| `model_metrics` | Output | Model version + cutoff |
+| `model_metrics` | Output | Model version + cutoff + months checked (3 or 12) |
+| `drift_checks` | Output | Cutoff + check + measure |
 | `pipeline_runs` | Output | Pipeline run |
 
 The 2021-2025 files are uploaded once. After that only new data is added. The files in `_ground_truth/` are never uploaded.
@@ -280,8 +281,9 @@ CLTV/
 
 **Database and tracking (step 9)**
 
-- [ ] `sql/` table definitions and a one-time upload script.
-- [ ] Database functions in `io.py`. Passwords stay in `.env`, never in the code.
+- [x] `sql/` table definitions and a one-time upload script.
+- [x] Database functions in `io.py`, and `monthly_run.py --source db`. Passwords stay in `.env`, never in the code.
+- [ ] Make the saved models available to GitHub Actions and the dashboard. They are only on this computer now.
 - [ ] Log model runs and save model versions in MLflow.
 
 **Retraining**

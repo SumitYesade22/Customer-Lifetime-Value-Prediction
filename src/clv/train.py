@@ -1,4 +1,6 @@
 
+import hashlib
+
 from lightgbm import LGBMRegressor
 
 SETTINGS = {
@@ -19,6 +21,12 @@ def train_model(data, features):
 
     model = LGBMRegressor(**SETTINGS).fit(data[features], data["target"])
     return {"model": model, "features": list(features)}
+
+
+def model_version(saved):
+    """A short name that changes when the model changes."""
+    text = saved["model"].booster_.model_to_string()
+    return "lgbm-" + hashlib.sha256(text.encode()).hexdigest()[:8]
 
 
 def predict(saved, data):
