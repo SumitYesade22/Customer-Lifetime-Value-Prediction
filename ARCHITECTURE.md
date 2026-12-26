@@ -181,7 +181,7 @@ Re-running a month must replace its data, not duplicate it.
 | Check | Available |
 |---|---|
 | Data quality, and feature drift against the same month last year | Immediately |
-| Do customers ranked highly spend more in their first 90 days? | After 3 months |
+| Do customers ranked highly spend more in their first 3 months? | After 3 months |
 | Full evaluation | After 12 months |
 
 **Fair retraining comparison at month `T`**
@@ -192,15 +192,34 @@ Re-running a month must replace its data, not duplicate it.
 
 The data contains a planned behaviour change in July 2024 to test monitoring.
 
+**Adding new data from the dashboard**
+
+New monthly files are uploaded on the dashboard as CSV.
+
+1. Ask for a password, because the dashboard link is public.
+2. Check the columns and values with the same rules as `clean.py`. Reject the whole upload if a check fails.
+3. Add the rows to the database. Uploading the same file again must not create duplicates.
+4. The monthly run then makes the new predictions.
+
 ## 12. Database tables (cloud stage)
 
-| Table | One row per |
-|---|---|
-| `transactions` | Order line or refund |
-| `customer_features` | Customer + cutoff |
-| `predictions` | Customer + cutoff + model version |
-| `model_metrics` | Model version + cutoff |
-| `pipeline_runs` | Pipeline run |
+The database keeps the **raw** input tables, and every run cleans them with `clean.py`. This way a cleaning rule can change without losing the original values, and a new return can be matched to an old order.
+
+| Table | Type | One row per |
+|---|---|---|
+| `customers` | Input | Customer |
+| `products` | Input | Product |
+| `orders` | Input | Order |
+| `order_items` | Input | Product in an order |
+| `returns` | Input | Returned product |
+| `support_tickets` | Input | Ticket |
+| `calendar_events` | Input | Event |
+| `customer_features` | Output | Customer + cutoff |
+| `predictions` | Output | Customer + cutoff + model version |
+| `model_metrics` | Output | Model version + cutoff |
+| `pipeline_runs` | Output | Pipeline run |
+
+The 2021-2025 files are uploaded once. After that only new data is added. The files in `_ground_truth/` are never uploaded.
 
 ## 13. Build steps
 
@@ -234,9 +253,55 @@ CLTV/
   src/clv/
     io.py            load and save data
     clean.py  features.py  segment.py
-    train.py  evaluate.py  predict.py  monitor.py
+    train.py         train the model and predict
+    evaluate.py  monitor.py
   pipelines/         monthly_run.py
+  sql/               table definitions
   app/               Streamlit dashboard
   tests/
   .github/workflows/
 ```
+
+## 15. Progress and remaining work
+
+**Done:** notebooks 01-09, and `io.py`, `clean.py`, `features.py`, `segment.py`, `train.py` and `evaluate.py` in `src/clv/` with tests.
+
+**Monthly script (step 8)**
+
+- [x] `pipelines/monthly_run.py`: check the data, clean, build features, predict, add segments, save.
+- [x] Choose the cutoff from the data: the first day of the month after the last complete day.
+- [x] Running the same month again replaces its results. A test checks this.
+- [x] Replay 2025 month by month.
+
+**Monitoring**
+
+- [x] `monitor.py`: feature drift and a single-month check on orders, customers and revenue (both warn above a 20% change), the 3-month ranking check, and the full check after 12 months. Data quality checks are in `clean.py`.
+- [ ] The 20% rule does not flag the planned July 2024 change cleanly. The single-month check warns from November 2024, but it also warns for normal growth (2023) and when Diwali moves to another month. Decide on a better drift rule.
+
+**Database and tracking (step 9)**
+
+- [ ] `sql/` table definitions and a one-time upload script.
+- [ ] Database functions in `io.py`. Passwords stay in `.env`, never in the code.
+- [ ] Log model runs and save model versions in MLflow.
+
+**Retraining**
+
+- [ ] Every quarter, and when monitoring raises a warning, train a challenger and compare it fairly (section 11).
+- [ ] Replace the model only if the challenger is better. Keep the previous one.
+
+**Automation and dashboard (steps 10 and 11)**
+
+- [ ] GitHub Actions: run tests on every push, and run the monthly script on a schedule.
+- [ ] Streamlit dashboard: predictions, segments and monitoring results.
+- [ ] Password-protected CSV upload on the dashboard (section 11).
+- [ ] Optional: a "run now" button after an upload.
+
+**Finish (step 12)**
+
+- [ ] README with the results, saying the data is synthetic.
+- [ ] Docker and a system diagram.
+
+**Planned earlier but not built yet: decide whether to add or remove**
+
+- [ ] `is_bulk_buyer` flag (section 5) and results with and without bulk buyers (section 10).
+- [ ] Number of Diwalis in the target window as a feature (section 7).

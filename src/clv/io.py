@@ -9,6 +9,8 @@ import pandas as pd
 DATA = Path(__file__).resolve().parents[2] / "data"
 RAW = DATA / "synthetic"
 PROCESSED = DATA / "processed"
+PREDICTIONS = PROCESSED / "predictions"
+MONITORING = PROCESSED / "monitoring"
 
 
 def load_raw(name, folder=RAW):
