@@ -151,6 +151,17 @@ Results are also reported per segment, for one-time buyers, and with and without
 
 SHAP explains the model's predictions. It does not prove real-world cause and effect.
 
+**Result on the 2025 test year** (synthetic data, `09_evaluation.ipynb`, used once):
+
+| | Baseline | Model |
+|---|---|---|
+| Spearman | 0.421 | 0.536 |
+| Top 10% revenue capture | 47.5% | 51.3% |
+| MAE (rupees) | 9,204 | 7,278 |
+| Total predicted / actual | 1.38 | 1.05 |
+
+Weak spots: customers with one order, and the "New or occasional" segment, where the model's MAE is worse than the baseline's.
+
 ## 11. Monthly pipeline
 
 For each new month:
