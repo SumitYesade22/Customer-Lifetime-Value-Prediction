@@ -171,6 +171,8 @@ def remove_coupon_effect(items, orders, returns):
         on=["order_id", "product_id"], suffixes=("", "_ret"),
     ).merge(orders[["order_id", "coupon_discount"]], on="order_id")
     fix = fix[fix["coupon_discount"] > 0]
+    if fix.empty:
+        return items
 
     other = fix["order_id"].map(order_total) - fix["selling_price"] * fix["quantity"]
     a = fix["quantity_ret"] * fix["quantity"]

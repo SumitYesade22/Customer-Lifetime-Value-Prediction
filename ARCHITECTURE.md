@@ -271,9 +271,7 @@ CLTV/
 
 **Next files, in this order**
 
-1. `app/dashboard.py`: results, warnings and password-protected CSV upload.
-2. `Dockerfile`
-3. `README.md`
+1. `README.md`
 
 **Monthly script (step 8)**
 
@@ -308,14 +306,15 @@ Training and comparison are automatic. Deploying the new model needs a person's 
 - [x] GitHub Actions workflow `tests.yml` that runs the tests on every push.
 - [x] `monthly.yml` runs the monthly script on the 3rd of every month.
 - [ ] Add the `DATABASE_URL` secret on GitHub and check the first run of both workflows.
-- [ ] Streamlit dashboard: predictions, segments and monitoring results.
-- [ ] Password-protected CSV upload on the dashboard (section 11).
+- [x] Streamlit dashboard (`app/dashboard.py`): predictions, segments, customer lists and monitoring results. Reads the database. Not deployed online yet.
+- [x] Password-protected CSV upload on the dashboard (section 11): every file is checked with the cleaning rules, only rows with new IDs are added, all or nothing. Changes to existing rows are not applied.
 - [ ] Optional: a "run now" button after an upload.
 
 **Finish (step 12)**
 
 - [ ] README with the results, saying the data is synthetic.
-- [ ] Docker and a system diagram.
+- [ ] `Dockerfile` is written for the dashboard and pipelines. It has not been built yet (Docker is not installed on this computer).
+- [ ] System diagram.
 
 **Planned earlier but not built yet: decide whether to add or remove**
 

@@ -1,0 +1,78 @@
+"""Run the whole dashboard with made-up rows instead of the database."""
+
+from contextlib import nullcontext
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+from clv import io
+
+APP = str(Path(__file__).resolve().parents[1] / "app" / "dashboard.py")
+
+ROWS = {
+    "SELECT DISTINCT cutoff FROM predictions": {"cutoff": [date(2026, 1, 1)]},
+    "SELECT customer_id, model_version": {
+        "customer_id": ["C1", "C2"], "model_version": ["v1", "v1"],
+        "segment": ["Champions", "Lapsed"], "predicted_spend": [900.0, 100.0],
+    },
+    "SELECT customer_id, spend_12m": {
+        "customer_id": ["C1", "C2"], "spend_12m": [700.0, 400.0], "spend_last_90d": [200.0, 0.0],
+        "orders_12m": [5, 1], "days_since_last_order": [10, 300],
+    },
+    "SELECT current_version": {"current_version": ["v1"], "new_version": [None]},
+    "SELECT * FROM model_metrics": {
+        "model_version": ["v1"], "cutoff": [date(2025, 1, 1)], "months": [12],
+        "spearman": [0.5], "top10_share": [0.5], "mae": [100.0], "total_ratio": [1.0],
+    },
+    "SELECT kind": {"kind": ["drift"], "measure": ["spend_12m"], "change": [0.3], "warning": [True]},
+    "SELECT run_at": {
+        "run_at": [datetime(2026, 1, 5)], "decision": ["kept"], "current_mae": [1.0], "challenger_mae": [2.0],
+    },
+    "SELECT started_at": {
+        "started_at": [datetime(2026, 1, 3)], "cutoff": [date(2026, 1, 1)], "status": ["success"], "customers": [2],
+    },
+}
+
+
+def fake_query(connection, query, values=None):
+    for start, columns in ROWS.items():
+        if query.startswith(start):
+            return pd.DataFrame(columns)
+    raise AssertionError(f"unexpected query: {query}")
+
+
+def test_dashboard_shows_predictions_and_warnings(monkeypatch):
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", fake_query)
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+
+    assert not app.exception
+    assert app.metric[0].value == "2"
+    assert app.metric[1].value == "₹1,000"
+    assert "changed more than 20%" in app.warning[0].value
+
+    app.text_input[0].input("nobody").run()
+
+    assert not app.exception
+    assert app.info[0].value == "No customer matches these filters."
+
+
+def test_upload_needs_the_right_password(monkeypatch):
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", fake_query)
+    monkeypatch.setattr(io, "secret", lambda name: "correct")
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    password = next(box for box in app.text_input if box.label == "Password")
+    password.input("wrong").run()
+
+    assert app.error[0].value == "Wrong password."
+    assert "Add to database" not in [button.label for button in app.button]
+
+    next(box for box in app.text_input if box.label == "Password").input("correct").run()
+
+    assert not app.error
+    assert "Add to database" in [button.label for button in app.button]

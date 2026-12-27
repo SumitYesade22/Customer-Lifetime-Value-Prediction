@@ -7,3 +7,4 @@ data/**
 !data/README.md
 .ipynb_checkpoints/
 .pytest_cache/
+.streamlit/secrets.toml

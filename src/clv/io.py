@@ -26,6 +26,22 @@ def load_raw(name, folder=RAW):
     return pd.read_csv(folder / f"{name}.csv", low_memory=False)
 
 
+def read_text_csv(file):
+    """Read an uploaded CSV with every value kept as text, exactly as written."""
+    return pd.read_csv(file, dtype=str)
+
+
+def parse_types(table):
+    """Give a text table the same column types that reading a CSV file would give."""
+    return pd.read_csv(StringIO(table.to_csv(index=False)), low_memory=False)
+
+
+def secret(name):
+    """A setting from .env or the environment. None when it is not set."""
+    load_dotenv(DATA.parent / ".env")
+    return os.environ.get(name)
+
+
 def load_table(name, folder=PROCESSED):
     """Read a processed table, for example load_table("sales")."""
     return pd.read_parquet(folder / f"{name}.parquet")
@@ -104,6 +120,17 @@ def load_db_table(connection, name):
         "WHERE table_name = %s AND data_type = 'double precision'", [name]
     ).fetchall()
     return table.astype({column: "float64" for (column,) in decimals})
+
+
+def lock_uploads(connection):
+    """Only one upload at a time. The lock ends with the transaction."""
+    connection.execute("SELECT pg_advisory_xact_lock(1)")
+
+
+def load_query(connection, query, values=None):
+    """Run a SELECT and return the result as a DataFrame."""
+    cursor = connection.execute(query, values)
+    return pd.DataFrame(cursor.fetchall(), columns=[column.name for column in cursor.description])
 
 
 def replace_rows(connection, table, name, keys):

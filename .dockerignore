@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!.streamlit/config.toml
+!app
+!src
+!pipelines
+!scripts
+!sql
+**/__pycache__
+**/*.pyc
