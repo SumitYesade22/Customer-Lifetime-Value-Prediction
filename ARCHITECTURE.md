@@ -51,7 +51,7 @@ Everything is built and tested locally first. The same code then runs in the clo
 | Database | Neon Postgres (free: 1 GB per project) | Cloud |
 | Experiment tracking | MLflow on DagsHub (confirm limits at setup) | Cloud |
 | Monthly automation | GitHub Actions, public repo (schedule stops after 60 days without repo activity) | Cloud |
-| Dashboard | Streamlit Community Cloud (sleeps after 12 hours without traffic) | Cloud |
+| Dashboard | Streamlit on Azure Container Apps (scales to zero when unused) | Cloud |
 | Packaging | Docker | Last |
 
 Free-tier limits were checked in December 2026.
@@ -269,10 +269,6 @@ CLTV/
 
 **Done:** notebooks 01-09, and `io.py`, `clean.py`, `features.py`, `segment.py`, `train.py` and `evaluate.py` in `src/clv/` with tests.
 
-**Next files, in this order**
-
-1. `README.md`
-
 **Monthly script (step 8)**
 
 - [x] `pipelines/monthly_run.py`: check the data, clean, build features, predict, add segments, save.
@@ -306,15 +302,16 @@ Training and comparison are automatic. Deploying the new model needs a person's 
 - [x] GitHub Actions workflow `tests.yml` that runs the tests on every push.
 - [x] `monthly.yml` runs the monthly script on the 3rd of every month.
 - [ ] Add the `DATABASE_URL` secret on GitHub and check the first run of both workflows.
-- [x] Streamlit dashboard (`app/dashboard.py`): predictions, segments, customer lists and monitoring results. Reads the database. Not deployed online yet.
+- [x] Streamlit dashboard (`app/dashboard.py`): predictions, segments, customer lists and monitoring results. Reads the database. Deployed on Azure Container Apps.
 - [x] Password-protected CSV upload on the dashboard (section 11): every file is checked with the cleaning rules, only rows with new IDs are added, all or nothing. Changes to existing rows are not applied.
 - [ ] Optional: a "run now" button after an upload.
 
 **Finish (step 12)**
 
-- [ ] README with the results, saying the data is synthetic.
-- [ ] `Dockerfile` is written for the dashboard and pipelines. It has not been built yet (Docker is not installed on this computer).
-- [ ] System diagram.
+- [x] README with the results, saying the data is synthetic.
+- [x] `Dockerfile` for the dashboard. `tests.yml` builds the image and pushes it to Docker Hub.
+- [ ] Update the Azure app automatically after a new image is pushed.
+- [x] System diagram (in the README).
 
 **Planned earlier but not built yet: decide whether to add or remove**
 
