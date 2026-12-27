@@ -132,6 +132,18 @@ CREATE TABLE IF NOT EXISTS drift_checks (
     PRIMARY KEY (cutoff, kind, measure)
 );
 
+CREATE TABLE IF NOT EXISTS retrain_runs (
+    run_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    judged_cutoff        DATE,
+    current_version      TEXT,
+    new_version          TEXT,
+    current_mae          DOUBLE PRECISION,
+    challenger_mae       DOUBLE PRECISION,
+    current_spearman     DOUBLE PRECISION,
+    challenger_spearman  DOUBLE PRECISION,
+    decision             TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS pipeline_runs (
     started_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     cutoff      DATE,

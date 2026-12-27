@@ -218,6 +218,7 @@ The database keeps the **raw** input tables, and every run cleans them with `cle
 | `predictions` | Output | Customer + cutoff + model version |
 | `model_metrics` | Output | Model version + cutoff + months checked (3 or 12) |
 | `drift_checks` | Output | Cutoff + check + measure |
+| `retrain_runs` | Output | Retraining run: scores and decision |
 | `pipeline_runs` | Output | Pipeline run |
 
 The 2021-2025 files are uploaded once. After that only new data is added. The files in `_ground_truth/` are never uploaded.
@@ -267,6 +268,14 @@ CLTV/
 
 **Done:** notebooks 01-09, and `io.py`, `clean.py`, `features.py`, `segment.py`, `train.py` and `evaluate.py` in `src/clv/` with tests.
 
+**Next files, in this order**
+
+1. Store the saved models online (needed by the next two).
+2. `.github/workflows/monthly.yml` and `retrain.yml`: run on a schedule.
+3. `app/dashboard.py`: results, warnings and password-protected CSV upload.
+4. `Dockerfile`
+5. `README.md`
+
 **Monthly script (step 8)**
 
 - [x] `pipelines/monthly_run.py`: check the data, clean, build features, predict, add segments, save.
@@ -288,12 +297,17 @@ CLTV/
 
 **Retraining**
 
-- [ ] Every quarter, and when monitoring raises a warning, train a challenger and compare it fairly (section 11).
-- [ ] Replace the model only if the challenger is better. Keep the previous one.
+Training and comparison are automatic. Deploying the new model needs a person's approval.
+
+- [x] `pipelines/retrain.py`: train a challenger, compare it with the current model, deploy only with `--deploy`, and `--rollback`. First run on 2025: challenger not better, model unchanged.
+- [x] Deploy rule: Spearman not lower and MAE at least 2% lower. The previous model is kept.
+- [ ] Review the deploy rule. The judged challenger has almost the same data as the current model, so 2% is unlikely. After a deploy, the next fair comparison is possible only one year later.
+- [ ] `retrain.yml` in GitHub Actions, after the models are stored online.
 
 **Automation and dashboard (steps 10 and 11)**
 
-- [ ] GitHub Actions: run tests on every push, and run the monthly script on a schedule.
+- [x] GitHub Actions workflow `tests.yml` that runs the tests on every push.
+- [ ] GitHub Actions: run the monthly script on a schedule.
 - [ ] Streamlit dashboard: predictions, segments and monitoring results.
 - [ ] Password-protected CSV upload on the dashboard (section 11).
 - [ ] Optional: a "run now" button after an upload.

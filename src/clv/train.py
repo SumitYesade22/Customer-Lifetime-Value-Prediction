@@ -20,7 +20,10 @@ def train_model(data, features):
         raise ValueError("some rows have no target")
 
     model = LGBMRegressor(**SETTINGS).fit(data[features], data["target"])
-    return {"model": model, "features": list(features)}
+    saved = {"model": model, "features": list(features)}
+    if "cutoff" in data:
+        saved["trained_until"] = data["cutoff"].max()
+    return saved
 
 
 def model_version(saved):

@@ -142,6 +142,9 @@ class FileStore:
     def log_run(self, cutoff, status, customers=None, message=None):
         pass
 
+    def log_retrain(self, row):
+        pass
+
 
 class DbStore:
     """The monthly run reads from and writes to the database. Needs an autocommit connection."""
@@ -174,6 +177,9 @@ class DbStore:
         row = {key.lower(): value for key, value in scores.items()}
         keys = {"model_version": model_version, "cutoff": cutoff.date(), "months": months}
         replace_rows(self.connection, pd.DataFrame([{**keys, **row}]), "model_metrics", keys)
+
+    def log_retrain(self, row):
+        add_rows(self.connection, pd.DataFrame([row]), "retrain_runs")
 
     def log_run(self, cutoff, status, customers=None, message=None):
         self.connection.execute(
