@@ -1,0 +1,38 @@
+name: retrain
+
+on:
+  schedule:
+    - cron: "0 4 5 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "compare changes nothing, deploy uses the new model if it is better, rollback restores the old one"
+        type: choice
+        options: [compare, deploy, rollback]
+        default: compare
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: |
+          flag=""
+          if [ "$ACTION" = "deploy" ]; then flag="--deploy"; fi
+          if [ "$ACTION" = "rollback" ]; then flag="--rollback"; fi
+          python pipelines/retrain.py --source db $flag
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ACTION: ${{ inputs.action }}

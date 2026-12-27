@@ -31,12 +31,17 @@ def is_better(current, challenger):
     return bool(ranking_kept and error_lower)
 
 
+def too_early(current, today):
+    """True when the current model has already learned from the year we would judge on."""
+    last_cutoff = current.get("trained_until", features.VALIDATION_CUTOFF)
+    answers_seen_until = last_cutoff + features.YEAR
+    return answers_seen_until > today - features.YEAR
+
+
 def compare_models(tables, current, today):
     """Score both models on the newest year with known answers. Neither may have seen it."""
     judge = today - features.YEAR
-    last_cutoff = current.get("trained_until", features.VALIDATION_CUTOFF)
-    answers_seen_until = last_cutoff + features.YEAR
-    if answers_seen_until > judge:
+    if too_early(current, today):
         raise ValueError(f"the current model has already seen the year from {judge.date()}, too early to compare")
 
     cutoffs = training_cutoffs(tables["sales"], judge - features.YEAR)
@@ -57,29 +62,38 @@ def final_model(tables, current, today):
     return train.train_model(features.build_dataset(tables, cutoffs), current["features"])
 
 
-def deploy(new, current, folder=io.PROCESSED):
-    io.save_model(current, "clv_model_backup", folder)
-    io.save_model(new, "clv_model", folder)
+def deploy(store, new, current):
+    store.save_model(current, "clv_model_backup")
+    store.save_model(new, "clv_model")
 
 
-def rollback(folder=io.PROCESSED):
-    io.save_model(io.load_model("clv_model_backup", folder), "clv_model", folder)
+def rollback(store):
+    store.save_model(store.load_model("clv_model_backup"), "clv_model")
 
 
-def run(store, deploy_asked=False, rollback_asked=False, folder=io.PROCESSED):
+def run(store, deploy_asked=False, rollback_asked=False):
     """Compare or roll back, and record what was decided."""
     if rollback_asked:
-        rollback(folder)
-        restored = io.load_model("clv_model", folder)
+        rollback(store)
+        restored = store.load_model("clv_model")
         store.log_retrain({"new_version": train.model_version(restored), "decision": "rollback"})
         print("The previous model is back.")
         return
 
     tables = prepare_tables(store.load_raw_tables())
-    current = io.load_model("clv_model", folder)
+    current = store.load_model("clv_model")
     today = latest_cutoff(tables["sales"])
-    scores = compare_models(tables, current, today)
     judged = today - features.YEAR
+    if too_early(current, today):
+        print(f"Too early to compare: the current model has already learned from the year from {judged.date()}.")
+        store.log_retrain({
+            "judged_cutoff": judged.date(),
+            "current_version": train.model_version(current),
+            "decision": "too early",
+        })
+        return
+
+    scores = compare_models(tables, current, today)
     print(f"Judged on the 12 months from {judged.date()}")
     print(pd.DataFrame(scores).T.round(3).to_string())
 
@@ -92,7 +106,7 @@ def run(store, deploy_asked=False, rollback_asked=False, folder=io.PROCESSED):
         print("The challenger is better. Run again with --deploy to use it.")
     else:
         new = final_model(tables, current, today)
-        deploy(new, current, folder)
+        deploy(store, new, current)
         decision = "deployed"
         new_version = train.model_version(new)
         print("New model deployed. The old one is saved as clv_model_backup.")

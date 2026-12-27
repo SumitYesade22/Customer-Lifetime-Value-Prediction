@@ -91,6 +91,10 @@ def run(store, model, segment_model, cutoff=None, replay=None):
         raise
 
 
+def run_with_saved_models(store, cutoff=None, replay=None):
+    run(store, store.load_model("clv_model"), store.load_model("segment_model"), cutoff, replay)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", choices=["files", "db"], default="files")
@@ -99,16 +103,13 @@ def main():
     choice.add_argument("--replay", type=int, metavar="YEAR")
     args = parser.parse_args()
 
-    model = io.load_model("clv_model")
-    segment_model = io.load_model("segment_model")
-
     if args.source == "files":
-        run(io.FileStore(), model, segment_model, args.cutoff, args.replay)
+        run_with_saved_models(io.FileStore(), args.cutoff, args.replay)
         return
 
     with io.connect(autocommit=True) as connection:
         io.create_tables(connection)
-        run(io.DbStore(connection), model, segment_model, args.cutoff, args.replay)
+        run_with_saved_models(io.DbStore(connection), args.cutoff, args.replay)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 import json
 import os
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 import joblib
@@ -114,12 +114,38 @@ def replace_rows(connection, table, name, keys):
         add_rows(connection, table, name)
 
 
+def save_db_model(connection, model, name):
+    """Save a model in the database. A model with the same name is replaced."""
+    buffer = BytesIO()
+    joblib.dump(model, buffer)
+    connection.execute(
+        "INSERT INTO saved_models (name, model) VALUES (%s, %s) "
+        "ON CONFLICT (name) DO UPDATE SET model = EXCLUDED.model, saved_at = CURRENT_TIMESTAMP",
+        [name, buffer.getvalue()],
+    )
+
+
+def load_db_model(connection, name):
+    """Read a model from the database. Only use a database that this project writes to."""
+    row = connection.execute("SELECT model FROM saved_models WHERE name = %s", [name]).fetchone()
+    if row is None:
+        raise ValueError(f"no model named {name} in the database")
+    return joblib.load(BytesIO(row[0]))
+
+
 class FileStore:
     """The monthly run reads CSV files and writes parquet files on this computer."""
 
-    def __init__(self, predictions=PREDICTIONS, monitoring=MONITORING):
+    def __init__(self, predictions=PREDICTIONS, monitoring=MONITORING, models=PROCESSED):
         self.predictions = predictions
         self.monitoring = monitoring
+        self.models = models
+
+    def load_model(self, name):
+        return load_model(name, self.models)
+
+    def save_model(self, model, name):
+        save_model(model, name, self.models)
 
     def load_raw_tables(self):
         return {name: load_raw(name) for name in RAW_TABLES}
@@ -151,6 +177,12 @@ class DbStore:
 
     def __init__(self, connection):
         self.connection = connection
+
+    def load_model(self, name):
+        return load_db_model(self.connection, name)
+
+    def save_model(self, model, name):
+        save_db_model(self.connection, model, name)
 
     def load_raw_tables(self):
         return {name: load_db_table(self.connection, name) for name in RAW_TABLES}

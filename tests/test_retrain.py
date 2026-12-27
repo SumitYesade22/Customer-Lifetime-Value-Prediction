@@ -31,23 +31,50 @@ def test_no_comparison_when_the_current_model_saw_the_judging_year():
 
 
 def test_deploy_keeps_a_backup_that_rollback_restores(tmp_path):
-    retrain.deploy("new", "old", tmp_path)
-    assert io.load_model("clv_model", tmp_path) == "new"
+    store = io.FileStore(models=tmp_path)
 
-    retrain.rollback(tmp_path)
-    assert io.load_model("clv_model", tmp_path) == "old"
+    retrain.deploy(store, "new", "old")
+    assert store.load_model("clv_model") == "new"
+
+    retrain.rollback(store)
+    assert store.load_model("clv_model") == "old"
 
 
-def test_rollback_is_recorded(tmp_path, monkeypatch):
-    rows = []
+class MemoryStore:
+    def __init__(self, **models):
+        self.models = models
+        self.rows = []
 
-    class Log:
-        def log_retrain(self, row):
-            rows.append(row)
+    def load_model(self, name):
+        return self.models[name]
 
+    def save_model(self, model, name):
+        self.models[name] = model
+
+    def load_raw_tables(self):
+        return {}
+
+    def log_retrain(self, row):
+        self.rows.append(row)
+
+
+def test_rollback_is_recorded(monkeypatch):
+    store = MemoryStore(clv_model="new", clv_model_backup="old")
     monkeypatch.setattr(retrain.train, "model_version", lambda saved: saved)
-    retrain.deploy("new", "old", tmp_path)
 
-    retrain.run(Log(), rollback_asked=True, folder=tmp_path)
+    retrain.run(store, rollback_asked=True)
 
-    assert rows == [{"new_version": "old", "decision": "rollback"}]
+    assert store.rows == [{"new_version": "old", "decision": "rollback"}]
+
+
+def test_a_run_that_is_too_early_is_recorded_and_does_not_fail(monkeypatch):
+    current = {"trained_until": pd.Timestamp("2025-01-01")}
+    store = MemoryStore(clv_model=current)
+    monkeypatch.setattr(retrain, "prepare_tables", lambda raw: {"sales": None})
+    monkeypatch.setattr(retrain, "latest_cutoff", lambda sales: pd.Timestamp("2026-04-01"))
+    monkeypatch.setattr(retrain.train, "model_version", lambda saved: "v1")
+
+    retrain.run(store, deploy_asked=True)
+
+    assert [row["decision"] for row in store.rows] == ["too early"]
+    assert store.models == {"clv_model": current}

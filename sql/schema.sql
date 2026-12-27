@@ -144,6 +144,12 @@ CREATE TABLE IF NOT EXISTS retrain_runs (
     decision             TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS saved_models (
+    name      TEXT PRIMARY KEY,
+    model     BYTEA NOT NULL,
+    saved_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS pipeline_runs (
     started_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     cutoff      DATE,

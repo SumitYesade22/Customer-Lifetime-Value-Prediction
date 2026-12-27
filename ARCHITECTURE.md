@@ -219,6 +219,7 @@ The database keeps the **raw** input tables, and every run cleans them with `cle
 | `model_metrics` | Output | Model version + cutoff + months checked (3 or 12) |
 | `drift_checks` | Output | Cutoff + check + measure |
 | `retrain_runs` | Output | Retraining run: scores and decision |
+| `saved_models` | Model | Model name (current, backup, segments) |
 | `pipeline_runs` | Output | Pipeline run |
 
 The 2021-2025 files are uploaded once. After that only new data is added. The files in `_ground_truth/` are never uploaded.
@@ -270,11 +271,9 @@ CLTV/
 
 **Next files, in this order**
 
-1. Store the saved models online (needed by the next two).
-2. `.github/workflows/monthly.yml` and `retrain.yml`: run on a schedule.
-3. `app/dashboard.py`: results, warnings and password-protected CSV upload.
-4. `Dockerfile`
-5. `README.md`
+1. `app/dashboard.py`: results, warnings and password-protected CSV upload.
+2. `Dockerfile`
+3. `README.md`
 
 **Monthly script (step 8)**
 
@@ -292,7 +291,7 @@ CLTV/
 
 - [x] `sql/` table definitions and a one-time upload script.
 - [x] Database functions in `io.py`, and `monthly_run.py --source db`. Passwords stay in `.env`, never in the code.
-- [ ] Make the saved models available to GitHub Actions and the dashboard. They are only on this computer now.
+- [x] Models are saved in the database (`saved_models`), uploaded once with `scripts/upload_models.py`. In database mode the database copy is the one in use.
 - [ ] Log model runs and save model versions in MLflow.
 
 **Retraining**
@@ -302,12 +301,13 @@ Training and comparison are automatic. Deploying the new model needs a person's 
 - [x] `pipelines/retrain.py`: train a challenger, compare it with the current model, deploy only with `--deploy`, and `--rollback`. First run on 2025: challenger not better, model unchanged.
 - [x] Deploy rule: Spearman not lower and MAE at least 2% lower. The previous model is kept.
 - [ ] Review the deploy rule. The judged challenger has almost the same data as the current model, so 2% is unlikely. After a deploy, the next fair comparison is possible only one year later.
-- [ ] `retrain.yml` in GitHub Actions, after the models are stored online.
+- [x] `retrain.yml` compares every quarter. Deploy and rollback are started by hand. A run that is too early to compare is recorded, not failed.
 
 **Automation and dashboard (steps 10 and 11)**
 
 - [x] GitHub Actions workflow `tests.yml` that runs the tests on every push.
-- [ ] GitHub Actions: run the monthly script on a schedule.
+- [x] `monthly.yml` runs the monthly script on the 3rd of every month.
+- [ ] Add the `DATABASE_URL` secret on GitHub and check the first run of both workflows.
 - [ ] Streamlit dashboard: predictions, segments and monitoring results.
 - [ ] Password-protected CSV upload on the dashboard (section 11).
 - [ ] Optional: a "run now" button after an upload.
