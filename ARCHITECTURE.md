@@ -223,7 +223,7 @@ For each new month:
 3. Predict the spend and segment of every eligible customer and save them.
 4. Build the retention table and save it.
 5. Predict churn risk and save it. This step is skipped, with a message, if no churn model is saved.
-6. Run monitoring checks on the spend model.
+6. Run monitoring checks: drift and past spend predictions, and churn predictions made 6 months earlier.
 7. Record the run as success or failed.
 
 Retraining is a separate job. Every quarter it trains a challenger for the spend model and compares it with the current one.
@@ -240,7 +240,7 @@ Re-running a month must replace its data, not duplicate it.
 | Do customers ranked highly spend more in their first 3 months? | After 3 months |
 | Full evaluation | After 12 months |
 
-These checks are for the spend model. The churn model is not checked or retrained automatically yet.
+These checks are for the spend model. The churn model has one check: 6 months after a prediction, AUC, precision, recall and predicted against actual churn are saved. It is not retrained automatically yet.
 
 **Fair retraining comparison at month `T`**
 
@@ -278,6 +278,8 @@ The database keeps the **raw** input tables, and every run cleans them with `cle
 | `drift_checks` | Output | Cutoff + check + measure |
 | `retention` | Output | Cutoff + cohort + month number |
 | `churn_predictions` | Output | Customer + cutoff + model version |
+| `churn_metrics` | Output | Model version + cutoff |
+| `model_info` | Model | Model name: version and training date |
 | `retrain_runs` | Output | Retraining run: scores and decision |
 | `saved_models` | Model | Model name (spend, its backup, segments, churn) |
 | `pipeline_runs` | Output | Pipeline run |
@@ -354,7 +356,8 @@ CLTV/
 
 - [x] `retention.py`, the `retention` table, the monthly run and the Retention tab.
 - [x] `churn.py`, the `churn_predictions` table, the monthly run and the Churn tab. Tested once on 2025.
-- [ ] Drift and accuracy checks for the churn model.
+- [x] Accuracy check for the churn model, 6 months after each prediction, shown in the Model health tab.
+- [ ] A separate drift check for the churn features.
 - [ ] Retraining of the churn model.
 
 **Database and tracking (step 9)**

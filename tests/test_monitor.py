@@ -58,6 +58,24 @@ def test_three_month_check_ignores_later_sales():
     assert result["top10_share"] == 0.8
 
 
+def test_churn_check_compares_risk_with_later_orders():
+    sales = pd.DataFrame({
+        "customer_id": ["C1", "C3"], "row_type": ["sale", "sale"],
+        "date": [pd.Timestamp("2025-02-10"), pd.Timestamp("2025-07-15")],
+    })
+    predictions = pd.DataFrame({"customer_id": ["C1", "C2", "C3"], "churn_risk": [0.2, 0.9, 0.6]})
+
+    scores = monitor.check_churn(predictions, sales, pd.Timestamp("2025-01-01"))
+
+    assert scores["customers"] == 3
+    assert scores["auc"] == 1.0
+    assert scores["precision_score"] == 1.0
+    assert scores["recall_score"] == 1.0
+    assert round(scores["actual_churn"], 2) == 0.67
+    with pytest.raises(ValueError):
+        monitor.check_churn(predictions, sales, pd.Timestamp("2025-02-01"))
+
+
 def test_year_check_uses_all_12_months():
     result = monitor.check_year(predictions, sales, cutoff)
 

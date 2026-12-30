@@ -79,6 +79,16 @@ def report(store, tables, cutoff):
             text = ", ".join(f"{key} {value:.3f}" for key, value in scores.items())
             print(f"  after {months} months, predictions of {old.date()} ({version}): {text}")
 
+    old = cutoff - churn.WINDOW
+    risks = store.load_churn(old)
+    if risks is None:
+        return
+    for version, group in risks.groupby("model_version"):
+        scores = monitor.check_churn(group, tables["sales"], old)
+        store.save_churn_scores(scores, version, old)
+        text = ", ".join(f"{key} {value:.3f}" for key, value in scores.items() if key != "customers")
+        print(f"  after 6 months, churn risk of {old.date()} ({version}): {text}")
+
 
 def run(store, model, segment_model, cutoff=None, replay=None, churn_model=None):
     """Run one month, or every month of a year. A failed run is logged and raised again."""
@@ -88,6 +98,11 @@ def run(store, model, segment_model, cutoff=None, replay=None, churn_model=None)
             cutoffs = pd.date_range(f"{replay}-01-01", periods=12, freq="MS")
         else:
             cutoffs = [cutoff or latest_cutoff(tables["sales"])]
+
+        trained_until = model.get("trained_until", features.VALIDATION_CUTOFF)
+        store.save_model_info("clv_model", train.model_version(model), trained_until)
+        if churn_model is not None:
+            store.save_model_info("churn_model", churn.model_version(churn_model), churn_model["trained_until"])
 
         for cutoff in cutoffs:
             data, result = predict_month(tables, cutoff, model, segment_model)

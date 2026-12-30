@@ -195,6 +195,19 @@ class FileStore:
     def save_churn(self, result, cutoff):
         save_table(result, f"churn_{cutoff:%Y_%m_%d}", self.predictions)
 
+    def load_churn(self, cutoff):
+        name = f"churn_{cutoff:%Y_%m_%d}"
+        if not (self.predictions / f"{name}.parquet").exists():
+            return None
+        return load_table(name, self.predictions)
+
+    def save_churn_scores(self, scores, model_version, cutoff):
+        row = {"model_version": model_version, "cutoff": cutoff.date(), **scores}
+        save_table(pd.DataFrame([row]), f"churn_scores_{cutoff:%Y_%m_%d}", self.monitoring)
+
+    def save_model_info(self, name, model_version, trained_until):
+        pass
+
     def save_scores(self, scores, model_version, cutoff, months):
         pass
 
@@ -243,6 +256,28 @@ class DbStore:
 
     def save_churn(self, result, cutoff):
         replace_rows(self.connection, result, "churn_predictions", {"cutoff": cutoff.date()})
+
+    def load_churn(self, cutoff):
+        rows = self.connection.execute(
+            "SELECT customer_id, model_version, churn_risk FROM churn_predictions WHERE cutoff = %s", [cutoff.date()]
+        ).fetchall()
+        if not rows:
+            return None
+        return pd.DataFrame(rows, columns=["customer_id", "model_version", "churn_risk"])
+
+    def save_churn_scores(self, scores, model_version, cutoff):
+        keys = {"model_version": model_version, "cutoff": cutoff.date()}
+        replace_rows(self.connection, pd.DataFrame([{**keys, **scores}]), "churn_metrics", keys)
+
+    def save_model_info(self, name, model_version, trained_until):
+        """Keep the version and training date of a saved model, so the dashboard can show them."""
+        self.connection.execute(
+            "INSERT INTO model_info (name, model_version, trained_until, saved_at) "
+            "SELECT name, %s, %s, saved_at FROM saved_models WHERE name = %s "
+            "ON CONFLICT (name) DO UPDATE SET model_version = EXCLUDED.model_version, "
+            "trained_until = EXCLUDED.trained_until, saved_at = EXCLUDED.saved_at",
+            [model_version, trained_until.date(), name],
+        )
 
     def save_scores(self, scores, model_version, cutoff, months):
         row = {key.lower(): value for key, value in scores.items()}

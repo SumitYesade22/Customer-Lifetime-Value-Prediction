@@ -1,6 +1,7 @@
 import pandas as pd
+from sklearn.metrics import precision_score, recall_score, roc_auc_score
 
-from clv import evaluate, features
+from clv import churn, evaluate, features
 
 DRIFT_COLUMNS = [
     "orders_12m", "days_since_last_order", "spend_12m", "spend_last_90d",
@@ -62,6 +63,24 @@ def check_3_months(predictions, sales, cutoff):
 
     result = evaluate.score(spend, predictions["predicted_spend"])
     return {"spearman": result["spearman"], "top10_share": result["top10_share"]}
+
+
+def check_churn(predictions, sales, cutoff):
+    """How the churn risk compares with what happened in the next 6 months."""
+    if sales["date"].max() < cutoff + churn.WINDOW - pd.Timedelta(days=1):
+        raise ValueError(f"data ends before 6 months after {cutoff.date()}")
+
+    actual = churn.churn_target(sales, predictions["customer_id"], cutoff)
+    risk = predictions["churn_risk"]
+    flagged = risk >= churn.RISK_LIMIT
+    return {
+        "customers": len(predictions),
+        "auc": roc_auc_score(actual, risk),
+        "precision_score": precision_score(actual, flagged, zero_division=0),
+        "recall_score": recall_score(actual, flagged, zero_division=0),
+        "actual_churn": actual.mean(),
+        "predicted_churn": risk.mean(),
+    }
 
 
 def check_year(predictions, sales, cutoff):

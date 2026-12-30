@@ -19,7 +19,7 @@ import pandas as pd
 SEED = 42
 N_CUSTOMERS = 30_000
 START, END = pd.Timestamp("2021-01-01"), pd.Timestamp("2025-12-31")
-CHANGE_DATE = pd.Timestamp("2024-07-01")  # a competitor launches: planned drift
+CHANGE_DATE = pd.Timestamp("2024-07-01")
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "synthetic"
@@ -30,10 +30,7 @@ rng = np.random.default_rng(SEED)
 DAYS = pd.date_range(START, END)
 N_DAYS = len(DAYS)
 
-# ---------------------------------------------------------------- settings
 
-# Hidden habits. yearly_rate = normal orders per year; festival and sale = how much
-# more likely an order is on those days; life = average years before leaving.
 PERSONAS = pd.DataFrame(
     [
         ("loyal",           0.13, 8.0,   1.0, 1.0, 6.0),
@@ -46,7 +43,6 @@ PERSONAS = pd.DataFrame(
     columns=["persona", "share", "yearly_rate", "festival", "sale", "life"],
 )
 
-# city, state, tier, share of customers, other spellings seen in the raw data
 CITIES = [
     ("Mumbai", "Maharashtra", 1, 13, ["Bombay", "MUMBAI", "mumbai "]),
     ("Delhi", "Delhi", 1, 13, ["New Delhi", "DELHI", "delhi"]),
@@ -71,7 +67,6 @@ CITIES = [
     ("Hubballi", "Karnataka", 3, 1, ["Hubli"]),
 ]
 
-# category: (typical price in INR, price spread, sale discount, return chance, products, items)
 CATEGORIES = {
     "Fashion":        (900, 0.55, 0.38, 0.17, 260, ["Kurta", "T-Shirt", "Jeans", "Saree", "Shirt", "Dress", "Jacket"]),
     "Footwear":       (1300, 0.50, 0.32, 0.14, 110, ["Sneakers", "Sandals", "Running Shoes", "Flats"]),
@@ -84,7 +79,6 @@ CATEGORIES = {
 }
 BRANDS = ["Aravya", "Nirvi", "Kestro", "UrbanTula", "Zenvika", "Miraaki", "Dhruvon", "Lumeya", "Tarini", "Boldwick"]
 
-# real festival dates; weight = effect on shopping; state = only celebrated widely there
 FESTIVALS = [
     ("Makar Sankranti / Pongal", 0.10, "Tamil Nadu", ["2021-01-14", "2022-01-14", "2023-01-15", "2024-01-15", "2025-01-14"]),
     ("Holi", 0.12, None, ["2021-03-29", "2022-03-18", "2023-03-08", "2024-03-25", "2025-03-14"]),
@@ -157,16 +151,14 @@ def build_customers():
     persona = rng.choice(len(PERSONAS), n, p=PERSONAS.share / PERSONAS.share.sum())
     p = PERSONAS.iloc[persona].reset_index(drop=True)
 
-    # 28% of customers joined before our records begin, the rest join over five years
     old = rng.random(n) < 0.28
     signup_day = np.where(old, -rng.integers(1, 1000, n), (N_DAYS * rng.beta(1.1, 1.2, n)).astype(int))
-    # Festive season brings in extra festival-only shoppers
     festive = (~old) & (p.persona == "festival_only").to_numpy()
     diwali_days = np.array([(d - START).days for d in pd.to_datetime(FESTIVALS[6][3])])
     signup_day[festive] = rng.choice(diwali_days, festive.sum()) - rng.integers(1, 18, festive.sum())
 
     life_days = rng.exponential(p.life.to_numpy() * 365)
-    life_days = np.where(old, life_days - signup_day, life_days)  # old customers are still active in 2021
+    life_days = np.where(old, life_days - signup_day, life_days)
 
     city = rng.choice(len(CITIES), n, p=np.array([c[3] for c in CITIES]) / sum(c[3] for c in CITIES))
     is_business = (p.persona == "business").to_numpy()
@@ -185,7 +177,6 @@ def build_customers():
         "city_tier": [CITIES[c][2] for c in city],
         "acquisition_channel": channel,
         "marketing_opt_in": np.where(rng.random(n) < 0.63, "Y", "N"),
-        # not every business registers its tax number, and a few ordinary buyers do
         "has_gst_number": np.where(rng.random(n) < np.where(is_business, 0.72, 0.004), "Y", "N"),
     })
     noise = lambda sd: rng.lognormal(-sd ** 2 / 2, sd, n)
@@ -216,7 +207,6 @@ def simulate_order_days(customers, hidden, sale, festival, states):
     for start in range(0, len(customers), 2000):
         h = hidden.iloc[start:start + 2000]
         m = len(h)
-        # habits drift a little every year, so the past never predicts the future perfectly
         yearly_mood = np.exp(np.cumsum(rng.normal(-0.03, 0.22, (m, 5)), axis=1))[:, year_index]
         sale_love = h.sale.to_numpy()[:, None] * np.where(after_change, 0.45, 1.0)
         chance = (h.yearly_rate.to_numpy()[:, None] / 365) * (
@@ -224,7 +214,6 @@ def simulate_order_days(customers, hidden, sale, festival, states):
         chance *= yearly_mood * weekday * covid * np.where(after_change, 0.88, 1.0)
         active = (day_number >= h.signup_day.to_numpy()[:, None]) & (day_number <= h.last_active_day.to_numpy()[:, None])
         count = rng.poisson(np.clip(chance, 0, 0.8) * active)
-        # most new customers place their first order on the day they sign up
         new = np.flatnonzero((h.signup_day.to_numpy() >= 0) & (rng.random(m) < 0.93))
         count[new, h.signup_day.to_numpy()[new]] += 1
         c, d = np.nonzero(count)
@@ -244,7 +233,7 @@ def build_products():
                          price * rng.lognormal(0, spread), launch))
     products = pd.DataFrame(rows, columns=["product_name", "category", "sub_category", "brand", "launch_mrp", "launch_date"])
     products.insert(0, "product_id", [f"P{i:05d}" for i in rng.permutation(np.arange(10_000, 10_000 + len(products)))])
-    products["launch_mrp"] = (products.launch_mrp / 10).round().clip(lower=5) * 10 - 1  # prices like 499
+    products["launch_mrp"] = (products.launch_mrp / 10).round().clip(lower=5) * 10 - 1
     return products
 
 
@@ -255,7 +244,6 @@ def read_uci_patterns():
     uci = uci[uci["Customer ID"].notna() & (uci.Quantity > 0)]
     orders = uci.groupby("Invoice").agg(lines=("Quantity", "size"), when=("InvoiceDate", "first"))
     return {
-        # UCI sells very cheap items in bulk. Our products cost more, so we scale both down.
         "lines": np.ceil(orders.lines.clip(upper=60) / 3).astype(int).to_numpy(),
         "quantity": np.ceil(uci.Quantity.clip(upper=200) / 6).astype(int).to_numpy(),
         "hour": pd.to_datetime(orders.when).dt.hour.to_numpy(),
@@ -271,7 +259,6 @@ def build_orders(customers, hidden, owner, day, sale, festival, states, uci):
     when = DAYS.to_numpy()[day] + pd.to_timedelta(hour * 3600 + rng.integers(0, 3600, n), unit="s").to_numpy()
     progress = day / N_DAYS
 
-    # Cash on delivery slowly loses to UPI, and web slowly loses to the app
     tier = customers.city_tier.to_numpy()[owner]
     cod = np.clip(0.22 + 0.10 * (tier - 1) - 0.16 * progress, 0.04, None)
     upi = 0.33 + 0.25 * progress
@@ -282,7 +269,7 @@ def build_orders(customers, hidden, owner, day, sale, festival, states, uci):
 
     deal = np.select([persona == "discount_seeker", persona == "loyal", business], [0.42, 0.14, 0.03], 0.17)
     coupon = np.where(rng.random(n) < deal, rng.choice(["SAVE10", "FLAT150", "APP5", "WELCOME15"], n, p=[.4, .25, .25, .1]), "")
-    first = ~pd.Series(owner).duplicated().to_numpy()  # rows are not sorted yet, fixed below
+    first = ~pd.Series(owner).duplicated().to_numpy()
     order = np.lexsort((when, owner))
     first[:] = False
     first[order[np.r_[True, owner[order][1:] != owner[order][:-1]]]] = True
@@ -308,7 +295,6 @@ def build_items(orders, hidden, products, prices, uci):
     total = len(row)
     owner, day, is_business = orders.owner.to_numpy()[row], orders.day.to_numpy()[row], business[row]
 
-    # Each customer has favourite categories; popular products sell far more than others
     popularity = np.array([.25, .10, .10, .19, .16, .10, .05, .05])
     taste = rng.dirichlet(popularity * 6, len(hidden))
     is_b2b = (hidden.persona == "business").to_numpy()
@@ -322,7 +308,7 @@ def build_items(orders, hidden, products, prices, uci):
         weight = 1 / np.arange(3, len(pool) + 3) ** 0.75
         mine = np.flatnonzero(category == i)
         chosen[mine] = rng.choice(pool, len(mine), p=weight / weight.sum())
-        for _ in range(30):  # a product cannot be sold before its launch
+        for _ in range(30):
             early = mine[launch_day[chosen[mine]] > day[mine]]
             if len(early) == 0:
                 break
@@ -332,9 +318,8 @@ def build_items(orders, hidden, products, prices, uci):
     row, owner, day, is_business, chosen, category = (a[keep] for a in (row, owner, day, is_business, chosen, category))
     total = len(row)
 
-    # Shoppers with a higher spend level pay more by picking pricier sizes and versions
     month = (DAYS.year.to_numpy()[day] - 2021) * 12 + DAYS.month.to_numpy()[day] - 1
-    half_year = (month // 6) * 6  # shops change price tags twice a year, not monthly
+    half_year = (month // 6) * 6
     level = hidden.spend_level.to_numpy()[owner]
     version = np.select([level > 1.45, level < 0.75], [1.25, 0.90], 1.0)
     mrp = np.maximum(np.round(products.launch_mrp.to_numpy()[chosen] * prices[half_year] * version / 10), 5) * 10 - 1
@@ -373,7 +358,6 @@ def build_returns(orders, items, hidden):
     ts = orders.order_ts.to_numpy()[r._row] + pd.to_timedelta((lag * 86400).astype(int), unit="s").to_numpy()
     r["return_ts"] = ts
     r["quantity"] = np.where(rng.random(len(r)) < .8, r.quantity, np.ceil(r.quantity * rng.random(len(r)))).astype(int).clip(1)
-    # the refund is what was really paid, so the coupon share is taken off
     subtotal = (items.quantity * items.selling_price).groupby(items._row).sum()
     paid_share = 1 - orders.coupon_discount.to_numpy()[r._row] / subtotal.loc[r._row].to_numpy()
     r["refund_amount"] = (r.quantity * r.selling_price * paid_share).round(0)
@@ -410,7 +394,6 @@ def add_mistakes(customers, orders, items, returns):
     def note(table, issue, count):
         log.append((table, issue, int(count)))
 
-    # customers
     i = pick(customers, .11)
     spelling = {c[0]: c[4] for c in CITIES}
     customers.loc[i, "city"] = [rng.choice(spelling[c]) for c in customers.loc[i, "city"]]
@@ -422,7 +405,7 @@ def add_mistakes(customers, orders, items, returns):
     customers.loc[i, "gender"] = np.nan
     note("customers", "gender missing", len(i))
     customers["birth_year"] = customers.birth_year.astype("Int64")
-    older = customers.birth_year < 1980  # older customers skip this field more often
+    older = customers.birth_year < 1980
     i = customers.index[rng.random(len(customers)) < np.where(older, .30, .15)]
     customers.loc[i, "birth_year"] = pd.NA
     note("customers", "birth_year missing, more often for older customers", len(i))
@@ -436,7 +419,6 @@ def add_mistakes(customers, orders, items, returns):
     customers = pd.concat([customers, copies]).sample(frac=1, random_state=SEED)
     note("customers", "duplicate rows", len(copies))
 
-    # orders
     guest = rng.random(len(orders)) < np.where(orders.business, .005, .06)
     orders.loc[guest, "customer_id"] = np.nan
     note("orders", "customer_id missing because of guest checkout", guest.sum())
@@ -450,7 +432,6 @@ def add_mistakes(customers, orders, items, returns):
     orders["order_ts"] = text
     note("orders", "order_ts in day/month/year format", len(i))
 
-    # order items
     items["selling_price"] = items.selling_price.astype(object)
     i = pick(items, .012)
     items.loc[i, "selling_price"] = [f"Rs. {v:,.0f}" for v in items.loc[i, "selling_price"]]
@@ -472,7 +453,6 @@ def add_mistakes(customers, orders, items, returns):
     items = pd.concat([items, copies]).sort_index(kind="stable")
     note("order_items", "duplicate rows", len(copies))
 
-    # returns
     i = rng.choice(returns.index, 90, replace=False)
     returns.loc[i, "return_ts"] = returns.loc[i, "return_ts"] - pd.Timedelta(days=365)
     note("returns", "return dated one year too early", len(i))
@@ -480,7 +460,6 @@ def add_mistakes(customers, orders, items, returns):
     returns.loc[i, "reason"] = np.nan
     note("returns", "reason missing", len(i))
 
-    # test orders made by the store's own team
     tests = orders.sample(60, random_state=SEED).copy()
     tests["order_id"] = [f"TEST{i:04d}" for i in range(60)]
     tests["customer_id"] = "TEST_USER"
@@ -505,7 +484,7 @@ def main():
     orders = build_orders(customers, hidden, owner, day, sale, festival, states, uci)
     items = build_items(orders, hidden, products, prices, uci)
     orders = orders[orders.index.isin(items._row)]
-    full = orders.reindex(range(len(owner)))  # keeps row numbers lined up with items._row
+    full = orders.reindex(range(len(owner)))
     orders = add_order_totals(orders.copy(), items)
     full[["coupon_discount", "shipping_fee"]] = orders[["coupon_discount", "shipping_fee"]].reindex(full.index)
     returns = build_returns(full, items, hidden)
@@ -528,7 +507,6 @@ def main():
     tickets.to_csv(OUT / "support_tickets.csv", index=False)
     calendar.drop(columns="_strength").to_csv(OUT / "calendar_events.csv", index=False)
 
-    # answers: never use these as features
     hidden.to_csv(TRUTH / "hidden_customer_habits.csv", index=False)
     owners_truth.to_csv(TRUTH / "true_order_owner.csv", index=False)
     issues.to_csv(TRUTH / "added_mistakes.csv", index=False)

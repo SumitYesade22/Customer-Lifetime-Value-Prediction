@@ -23,12 +23,22 @@ ROWS = {
         "customer_id": ["C1", "C2"], "spend_12m": [700.0, 400.0], "spend_last_90d": [200.0, 0.0],
         "orders_12m": [5, 1], "days_since_last_order": [10, 300],
     },
-    "SELECT cohort": {"cohort": ["2025Q1", "2025Q1"], "month_number": [0, 1], "share": [1.0, 0.25]},
+    "SELECT cohort": {
+        "cohort": ["2025Q1", "2025Q1"], "month_number": [0, 1], "share": [1.0, 0.25],
+        "cutoff": [date(2026, 1, 1), date(2026, 1, 1)],
+    },
     "SELECT customer_id, churn_risk": {"customer_id": ["C1", "C2"], "churn_risk": [0.2, 0.8]},
     "SELECT current_version": {"current_version": ["v1"], "new_version": [None]},
     "SELECT * FROM model_metrics": {
         "model_version": ["v1"], "cutoff": [date(2025, 1, 1)], "months": [12],
         "spearman": [0.5], "top10_share": [0.5], "mae": [100.0], "total_ratio": [1.0],
+    },
+    "SELECT model_version, trained_until": {
+        "model_version": ["v1"], "trained_until": [date(2024, 1, 1)], "saved_at": [datetime(2026, 1, 3)],
+    },
+    "SELECT * FROM churn_metrics": {
+        "model_version": ["c1"], "cutoff": [date(2025, 7, 1)], "customers": [2], "auc": [0.75],
+        "precision_score": [0.7], "recall_score": [0.8], "actual_churn": [0.5], "predicted_churn": [0.55],
     },
     "SELECT kind": {"kind": ["drift"], "measure": ["spend_12m"], "change": [0.3], "warning": [True]},
     "SELECT run_at": {
@@ -90,6 +100,35 @@ def test_dashboard_shows_retention(monkeypatch):
 
     assert not app.exception
     assert [metric.value for metric in app.metric if metric.label == "Bought 1 month later"] == ["25%"]
+
+
+def test_model_health_shows_both_models(monkeypatch):
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", fake_query)
+    st.cache_data.clear()
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+
+    assert not app.exception
+    assert [metric.value for metric in app.metric if metric.label == "Recall"] == ["80%"]
+    assert any("Learned from data up to 31 Dec 2024" in caption.value for caption in app.caption)
+    assert any("Learned from data up to 30 Jun 2024" in caption.value for caption in app.caption)
+
+
+def test_retention_tab_has_no_month_picker(monkeypatch):
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", fake_query)
+    st.cache_data.clear()
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+    assert [box.label for box in app.sidebar.selectbox] == ["Prediction month"]
+
+    app.session_state["tab"] = "Retention"
+    app.run()
+
+    assert not app.exception
+    assert not app.sidebar.selectbox
+    assert not any("Expected spend" in caption.value for caption in app.caption)
 
 
 def test_dashboard_still_works_without_the_retention_table(monkeypatch):

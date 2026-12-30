@@ -150,6 +150,25 @@ CREATE TABLE IF NOT EXISTS churn_predictions (
     PRIMARY KEY (customer_id, cutoff, model_version)
 );
 
+CREATE TABLE IF NOT EXISTS churn_metrics (
+    model_version    TEXT NOT NULL,
+    cutoff           DATE NOT NULL,
+    customers        INTEGER,
+    auc              DOUBLE PRECISION,
+    precision_score  DOUBLE PRECISION,
+    recall_score     DOUBLE PRECISION,
+    actual_churn     DOUBLE PRECISION,
+    predicted_churn  DOUBLE PRECISION,
+    PRIMARY KEY (model_version, cutoff)
+);
+
+CREATE TABLE IF NOT EXISTS model_info (
+    name           TEXT PRIMARY KEY,
+    model_version  TEXT NOT NULL,
+    trained_until  DATE NOT NULL,
+    saved_at       TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS retrain_runs (
     run_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     judged_cutoff        DATE,

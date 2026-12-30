@@ -185,12 +185,83 @@ def customers(table, cutoff):
         customer_detail(shown.iloc[rows[0]])
 
 
+def training_note(name, months):
+    """When the model was saved and the last day of data it learned from."""
+    try:
+        info = query("SELECT model_version, trained_until, saved_at FROM model_info WHERE name = %s", [name])
+    except psycopg.errors.UndefinedTable:
+        info = pd.DataFrame()
+    if info.empty:
+        st.caption("Training details appear after the next monthly run.")
+        return
+
+    row = info.iloc[0]
+    last_day = pd.Timestamp(row["trained_until"]) + pd.DateOffset(months=months, days=-1)
+    st.caption(
+        f"Model {row['model_version']}. Learned from data up to {last_day:%d %b %Y}. "
+        f"Saved on {row['saved_at']:%d %b %Y}."
+    )
+
+
+def churn_health():
+    st.markdown("#### How good were past churn predictions?")
+    training_note("churn_model", 6)
+    try:
+        scores = query("SELECT * FROM churn_metrics ORDER BY cutoff")
+    except psycopg.errors.UndefinedTable:
+        scores = pd.DataFrame()
+    if scores.empty:
+        st.info("No churn prediction is 6 months old yet.")
+        return
+
+    latest = scores.iloc[-1]
+    st.caption(
+        f"Latest check: predictions made on {latest['cutoff']:%d %b %Y}, compared with the next 6 months. "
+        f"At risk means {churn.RISK_LIMIT:.0%} or more."
+    )
+    cards = st.columns(4)
+    cards[0].metric("Ranking score (AUC)", f"{latest['auc']:.3f}", help="1 is perfect, 0.5 is a guess", border=True)
+    cards[1].metric(
+        "Precision", f"{latest['precision_score']:.0%}", help="Of those marked at risk, how many left", border=True
+    )
+    cards[2].metric("Recall", f"{latest['recall_score']:.0%}", help="Of those who left, how many were marked", border=True)
+    cards[3].metric(
+        "Predicted / actual churn", f"{latest['predicted_churn']:.0%} / {latest['actual_churn']:.0%}", border=True
+    )
+
+    st.markdown("**All checks**")
+    percent = ["actual_churn", "predicted_churn", "precision_score", "recall_score"]
+    history = scores.assign(**{column: scores[column] * 100 for column in percent})
+    st.dataframe(
+        history[["cutoff", "customers", "actual_churn", "predicted_churn", "auc", "precision_score", "recall_score"]],
+        hide_index=True,
+        column_config={
+            "cutoff": st.column_config.DateColumn("Month", format="MMM YYYY"),
+            "customers": st.column_config.NumberColumn("Customers", format="localized"),
+            "actual_churn": st.column_config.NumberColumn("Actual churn", format="%.0f%%"),
+            "predicted_churn": st.column_config.NumberColumn("Predicted churn", format="%.0f%%"),
+            "auc": st.column_config.NumberColumn("AUC", format="%.3f"),
+            "precision_score": st.column_config.NumberColumn("Precision", format="%.0f%%"),
+            "recall_score": st.column_config.NumberColumn("Recall", format="%.0f%%"),
+        },
+    )
+
+
 def model_health(cutoff, version):
+    spend, risk = st.tabs(["Spend model", "Churn model"])
+    with spend:
+        spend_health(cutoff, version)
+    with risk:
+        churn_health()
+
+
+def spend_health(cutoff, version):
     scores = query("SELECT * FROM model_metrics WHERE model_version = %s ORDER BY cutoff", [version])
     year = scores[scores["months"] == 12]
     quarter = scores[scores["months"] == 3]
 
     st.markdown("#### How good were past predictions?")
+    training_note("clv_model", 12)
     if year.empty:
         st.info("No prediction is 12 months old yet.")
     else:
@@ -258,19 +329,23 @@ def model_health(cutoff, version):
     )
 
 
-def retention_view(cutoff):
+def retention_view():
     st.markdown("#### Do new customers come back?")
     try:
-        table = query("SELECT cohort, month_number, share FROM retention WHERE cutoff = %s", [cutoff])
+        table = query(
+            "SELECT cohort, month_number, share, cutoff FROM retention "
+            "WHERE cutoff = (SELECT MAX(cutoff) FROM retention)"
+        )
     except psycopg.errors.UndefinedTable:
         table = pd.DataFrame()
     if table.empty or not (table["month_number"] > 0).any():
-        st.info("No retention numbers for this month yet. They appear after the next monthly run.")
+        st.info("No retention numbers yet. They appear after the next monthly run.")
         return
 
     st.caption(
         "Customers are grouped by the quarter of their first order. "
-        "Each box shows the share of the group that bought in that month."
+        "Each box shows the share of the group that bought in that month. "
+        f"Uses all orders before {table['cutoff'].iloc[0]:%d %b %Y}."
     )
     average = table.groupby("month_number")["share"].mean()
     shown = [month for month in (1, 6, 12) if month in average.index]
@@ -389,36 +464,44 @@ def upload_data():
         st.success("The files passed every check. Nothing has been added yet.")
 
 
+def chosen_month(months):
+    """The month picked in the sidebar. It is kept while the sidebar is hidden."""
+    month = st.session_state.get("month")
+    st.session_state["month"] = month if month in months else months[0]
+    return st.session_state["month"]
+
+
 def main():
     st.set_page_config(page_title="Customer Lifetime Value", page_icon="📈", layout="wide")
     st.html(PAGE_STYLE)
     st.title("Customer Lifetime Value")
 
-    months = query("SELECT DISTINCT cutoff FROM predictions ORDER BY cutoff DESC")
-    if months.empty:
+    months = list(query("SELECT DISTINCT cutoff FROM predictions ORDER BY cutoff DESC")["cutoff"])
+    if not months:
         st.info("No predictions yet. Run the monthly pipeline first.")
         return
 
-    cutoff = st.sidebar.selectbox(
-        "Prediction month", months["cutoff"], format_func=lambda day: f"{day:%B %Y}"
-    )
+    cutoff = chosen_month(months)
     table, version = load_month(cutoff)
-    end = pd.Timestamp(cutoff) + pd.DateOffset(months=12, days=-1)
-    st.caption(f"Expected spend from {cutoff:%d %b %Y} to {end:%d %b %Y}, using the 12 months before.")
-    st.sidebar.caption(f"Model: {version}")
-    if st.sidebar.button("Refresh data"):
-        st.cache_data.clear()
-        st.rerun()
-
+    period = st.empty()
     first, second, third, fourth, fifth, sixth = st.tabs(
-        ["Overview", "Customers", "Retention", "Churn", "Model health", "Upload data"]
+        ["Overview", "Customers", "Retention", "Churn", "Model health", "Upload data"], key="tab", on_change="rerun"
     )
+    if not third.open:
+        end = pd.Timestamp(cutoff) + pd.DateOffset(months=12, days=-1)
+        period.caption(f"Expected spend from {cutoff:%d %b %Y} to {end:%d %b %Y}, using the 12 months before.")
+        st.sidebar.selectbox("Prediction month", months, format_func=lambda day: f"{day:%B %Y}", key="month")
+        st.sidebar.caption(f"Model: {version}")
+        if st.sidebar.button("Refresh data"):
+            st.cache_data.clear()
+            st.rerun()
+
     with first:
         overview(table)
     with second:
         customers(table, cutoff)
     with third:
-        retention_view(cutoff)
+        retention_view()
     with fourth:
         churn_view(table, cutoff)
     with fifth:

@@ -111,11 +111,12 @@ def system_design():
         ("input", "7 raw tables (orders, ...)"),
         ("results", "predictions, churn_predictions,"),
         ("", "retention, customer_features"),
-        ("checks", "drift_checks, model_metrics"),
-        ("models", "saved_models"),
+        ("checks", "drift_checks, model_metrics,"),
+        ("", "churn_metrics"),
+        ("models", "saved_models, model_info"),
         ("history", "pipeline_runs, retrain_runs"),
     ]):
-        y = 4.1 - number * 0.45
+        y = 4.15 - number * 0.4
         write(axes, 4.5, y, title, size=10, fontweight="bold")
         write(axes, 5.35, y, detail, size=9.2, color=MUTED)
 
@@ -164,12 +165,14 @@ MONTHLY = [
     (4, "churn.churn_features()", "code", "calls build_features(), adds 2 features"),
     (4, "churn.predict_churn()", "code", "logistic regression"),
     (3, "store.save_churn()", "io", "churn_predictions"),
-    (3, "report()", "run", "monitoring of the spend model"),
+    (3, "report()", "run", "monitoring"),
     (4, "monitor.drift()", "code", "features against last year"),
     (4, "monitor.monthly_drift()", "code", "last month against last year"),
     (4, "monitor.check_3_months()", "code", "ranking check, calls evaluate.score()"),
     (4, "monitor.check_year()", "code", "full check, calls evaluate.score()"),
     (4, "store.save_drift(), save_scores()", "io", "drift_checks, model_metrics"),
+    (4, "monitor.check_churn()", "code", "churn risk of 6 months ago"),
+    (4, "store.save_churn_scores()", "io", "churn_metrics"),
     (3, "store.log_run()", "io", "pipeline_runs: success or failed"),
 ]
 
@@ -214,7 +217,9 @@ DASHBOARD = [
     (2, "charts.retention_heatmap()", "app", "cohort heatmap"),
     (1, "churn_view()", "app", "Churn tab, customers at risk"),
     (1, "model_health()", "app", "Model health tab"),
-    (2, "charts.trend_line(), change_bars()", "app", "past scores and drift"),
+    (2, "spend_health()", "app", "spend scores and data drift"),
+    (3, "charts.trend_line(), change_bars()", "app", "past scores and drift"),
+    (2, "churn_health()", "app", "churn AUC, precision, recall"),
     (1, "upload_data()", "app", "Upload data tab"),
     (2, "password_ok()", "app", "checks the upload password"),
     (2, "upload.add_files()", "code", "all files or nothing"),

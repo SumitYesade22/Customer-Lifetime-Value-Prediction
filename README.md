@@ -73,7 +73,7 @@ The model is logistic regression with 6 features (orders, days since the last or
 | Customers | Top spenders, biggest expected drop and growth, search and CSV download |
 | Retention | How many new customers buy again in each month after their first order |
 | Churn | Customers at risk, biggest predicted spend first, with a segment filter and CSV download |
-| Model health | Past predictions compared with real spend, data drift and run history |
+| Model health | Both models: training date and past predictions compared with what happened. Also data drift and run history |
 | Upload data | Add new monthly files. It needs a password |
 
 ## System design
@@ -119,12 +119,20 @@ The diagrams are drawn by `python docs/draw_diagrams.py`.
 | Workflow | When it runs | What it does |
 |---|---|---|
 | `tests.yml` | Every push and pull request | Runs the tests. On `main`, also builds the Docker image and pushes it to Docker Hub |
-| `monthly.yml` | 3rd day of each month, or by hand | Makes new spend and churn predictions, updates retention and checks for drift |
+| `monthly.yml` | 3rd day of each month, or by hand | Makes new spend and churn predictions, updates retention, checks older predictions and checks for drift |
 | `retrain.yml` | Every quarter, or by hand | Compares a new model with the current one |
 
 - A new model is used only when a person asks for it, and the old one is kept for rollback.
 - Running the same month again replaces its results, so there are no duplicates.
 - The dashboard runs on Azure Container Apps. Moving a new image to Azure is a manual step for now.
+
+## App monitoring
+
+The app runs with 0.5 CPU and 1 GB of memory. Azure Monitor records requests, CPU, memory, replicas and restarts. This is the built-in Grafana dashboard of Azure, for 24 to 30 December 2026.
+
+![Azure monitoring of the dashboard app](docs/azure_monitoring.png)
+
+The app stops when nobody uses it, so most of the time the graphs are at zero or empty.
 
 ## Tools
 
@@ -206,6 +214,6 @@ The design is explained in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - The data is synthetic, so real customers may behave differently.
 - The target is revenue, not profit, because there is no cost data.
-- The churn model is not retrained or checked automatically yet.
+- The churn model is checked every month, 6 months after each prediction, but it is not retrained automatically yet.
 - The drift rule is simple. It also warns for normal growth and when Diwali moves to another month.
 - Next: deploy to Azure automatically, track experiments with MLflow and handle very large buyers separately.
