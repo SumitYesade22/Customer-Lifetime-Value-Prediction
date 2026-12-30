@@ -11,7 +11,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import charts
-from clv import insights, io, monitor, upload
+from clv import churn, insights, io, monitor, upload
 
 VIEWS = ["Top spenders", "Biggest drop", "Biggest growth"]
 
@@ -282,6 +282,57 @@ def retention_view(cutoff):
         st.plotly_chart(charts.retention_heatmap(table), config={"displayModeBar": False})
 
 
+def churn_view(table, cutoff):
+    st.markdown("#### Who may not come back?")
+    try:
+        risk = query("SELECT customer_id, churn_risk FROM churn_predictions WHERE cutoff = %s", [cutoff])
+    except psycopg.errors.UndefinedTable:
+        risk = pd.DataFrame()
+    if risk.empty:
+        st.info("No churn risk for this month yet. It appears after the next monthly run.")
+        return
+
+    scored = table.merge(risk, on="customer_id")
+    at_risk = scored[scored["churn_risk"] >= churn.RISK_LIMIT]
+    st.caption(
+        "Churn risk is the chance of no order in the next 6 months. "
+        f"A customer is at risk from {churn.RISK_LIMIT:.0%}."
+    )
+    cards = st.columns(3)
+    cards[0].metric(
+        "Customers at risk", f"{len(at_risk):,}", f"{len(at_risk) / len(scored):.0%} of active customers",
+        delta_color="off", delta_arrow="off", border=True,
+    )
+    cards[1].metric(
+        "Their predicted spend", insights.rupees(at_risk["predicted_spend"].sum()),
+        help="Predicted spend of these customers in the next 12 months", border=True,
+    )
+    cards[2].metric("Average risk, all customers", f"{scored['churn_risk'].mean():.0%}", border=True)
+
+    segments = st.pills("Segment", sorted(at_risk["segment"].unique()), selection_mode="multi", key="churn_segments")
+    shown = at_risk[at_risk["segment"].isin(segments)] if segments else at_risk
+    shown = shown.sort_values("predicted_spend", ascending=False)
+    if shown.empty:
+        st.info("No customer is at risk.")
+        return
+
+    st.caption(f"{len(shown):,} customers, highest predicted spend first. Contact these first.")
+    columns = ["customer_id", "segment", "churn_risk", "predicted_spend", "days_since_last_order"]
+    view = shown[columns].assign(churn_risk=shown["churn_risk"] * 100).round({"churn_risk": 0, "predicted_spend": 0})
+    st.dataframe(
+        view,
+        hide_index=True,
+        column_config={
+            "customer_id": "Customer",
+            "segment": "Segment",
+            "churn_risk": st.column_config.ProgressColumn("Churn risk", format="%.0f%%", min_value=0, max_value=100),
+            "predicted_spend": st.column_config.NumberColumn("Next 12 months (₹)", format="localized"),
+            "days_since_last_order": "Days since last order",
+        },
+    )
+    st.download_button("Download at-risk list", view.to_csv(index=False), f"at_risk_{cutoff}.csv", "text/csv")
+
+
 def password_ok():
     expected = io.secret("UPLOAD_PASSWORD")
     if not expected:
@@ -359,8 +410,8 @@ def main():
         st.cache_data.clear()
         st.rerun()
 
-    first, second, third, fourth, fifth = st.tabs(
-        ["Overview", "Customers", "Retention", "Model health", "Upload data"]
+    first, second, third, fourth, fifth, sixth = st.tabs(
+        ["Overview", "Customers", "Retention", "Churn", "Model health", "Upload data"]
     )
     with first:
         overview(table)
@@ -369,8 +420,10 @@ def main():
     with third:
         retention_view(cutoff)
     with fourth:
-        model_health(cutoff, version)
+        churn_view(table, cutoff)
     with fifth:
+        model_health(cutoff, version)
+    with sixth:
         upload_data()
 
 

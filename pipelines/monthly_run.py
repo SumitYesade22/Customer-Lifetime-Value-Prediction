@@ -14,7 +14,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from clv import clean, features, io, monitor, retention, segment, train
+from clv import churn, clean, features, io, monitor, retention, segment, train
 
 
 def prepare_tables(raw):
@@ -46,6 +46,15 @@ def predict_month(tables, cutoff, model, segment_model):
     return data, result
 
 
+def predict_churn_month(tables, cutoff, churn_model):
+    """One row per recent customer with the chance of no order in the next 6 months."""
+    data = churn.churn_features(tables, cutoff)
+    result = data[["customer_id", "cutoff"]].copy()
+    result["model_version"] = churn.model_version(churn_model)
+    result["churn_risk"] = churn.predict_churn(churn_model, data)
+    return result
+
+
 def report(store, tables, cutoff):
     """Save drift checks, and score older predictions that now have answers."""
     checks = {
@@ -71,7 +80,7 @@ def report(store, tables, cutoff):
             print(f"  after {months} months, predictions of {old.date()} ({version}): {text}")
 
 
-def run(store, model, segment_model, cutoff=None, replay=None):
+def run(store, model, segment_model, cutoff=None, replay=None, churn_model=None):
     """Run one month, or every month of a year. A failed run is logged and raised again."""
     try:
         tables = prepare_tables(store.load_raw_tables())
@@ -85,6 +94,8 @@ def run(store, model, segment_model, cutoff=None, replay=None):
             store.save_month(data, result, cutoff)
             store.save_retention(retention.retention_table(tables["sales"], tables["customers"], cutoff), cutoff)
             print(f"{cutoff.date()}: {len(result):,} customers, predicted total Rs. {result['predicted_spend'].sum():,.0f}")
+            if churn_model is not None:
+                store.save_churn(predict_churn_month(tables, cutoff, churn_model), cutoff)
             report(store, tables, cutoff)
             store.log_run(cutoff, "success", len(result))
     except Exception as error:
@@ -92,8 +103,18 @@ def run(store, model, segment_model, cutoff=None, replay=None):
         raise
 
 
+def load_churn_model(store):
+    """The saved churn model, or None when it has not been uploaded yet."""
+    try:
+        return store.load_model("churn_model")
+    except (FileNotFoundError, ValueError):
+        print("No churn model saved, so churn risk is skipped.")
+        return None
+
+
 def run_with_saved_models(store, cutoff=None, replay=None):
-    run(store, store.load_model("clv_model"), store.load_model("segment_model"), cutoff, replay)
+    run(store, store.load_model("clv_model"), store.load_model("segment_model"), cutoff, replay,
+        load_churn_model(store))
 
 
 def main():

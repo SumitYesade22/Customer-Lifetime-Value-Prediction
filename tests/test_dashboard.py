@@ -24,6 +24,7 @@ ROWS = {
         "orders_12m": [5, 1], "days_since_last_order": [10, 300],
     },
     "SELECT cohort": {"cohort": ["2025Q1", "2025Q1"], "month_number": [0, 1], "share": [1.0, 0.25]},
+    "SELECT customer_id, churn_risk": {"customer_id": ["C1", "C2"], "churn_risk": [0.2, 0.8]},
     "SELECT current_version": {"current_version": ["v1"], "new_version": [None]},
     "SELECT * FROM model_metrics": {
         "model_version": ["v1"], "cutoff": [date(2025, 1, 1)], "months": [12],
@@ -105,3 +106,29 @@ def test_dashboard_still_works_without_the_retention_table(monkeypatch):
 
     assert not app.exception
     assert any("No retention numbers" in info.value for info in app.info)
+
+
+def test_dashboard_shows_customers_at_risk(monkeypatch):
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", fake_query)
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+
+    assert not app.exception
+    assert [metric.value for metric in app.metric if metric.label == "Customers at risk"] == ["1"]
+
+
+def test_dashboard_still_works_without_the_churn_table(monkeypatch):
+    def query_without_churn(connection, query, values=None):
+        if query.startswith("SELECT customer_id, churn_risk"):
+            raise psycopg.errors.UndefinedTable("no churn table")
+        return fake_query(connection, query, values)
+
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", query_without_churn)
+    st.cache_data.clear()
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+
+    assert not app.exception
+    assert any("No churn risk" in info.value for info in app.info)

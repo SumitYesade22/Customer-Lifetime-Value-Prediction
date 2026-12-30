@@ -45,8 +45,8 @@ def test_upload_does_not_overwrite_a_deployed_model(monkeypatch):
     store = io.DbStore(Connection())
     store.save_model("deployed", "clv_model")
 
-    assert upload_models.upload(store) == ["segment_model"]
+    assert upload_models.upload(store) == ["segment_model", "churn_model"]
     assert store.load_model("clv_model") == "deployed"
 
-    assert upload_models.upload(store, replace=True) == ["clv_model", "segment_model"]
+    assert upload_models.upload(store, replace=True) == ["clv_model", "segment_model", "churn_model"]
     assert store.load_model("clv_model") == "local clv_model"

@@ -69,3 +69,21 @@ def test_a_failed_run_is_logged():
         monthly_run.run(BrokenStore(), model, segment_model)
 
     assert log == [("failed", "new values in city")]
+
+
+def test_churn_risk_for_each_recent_customer(monkeypatch):
+    monkeypatch.setattr(monthly_run.churn, "model_version", lambda saved: "v1")
+    monkeypatch.setattr(monthly_run.churn, "predict_churn", lambda saved, data: [0.5] * len(data))
+
+    result = monthly_run.predict_churn_month(tables, cutoff, object())
+
+    assert list(result.columns) == ["customer_id", "cutoff", "model_version", "churn_risk"]
+    assert list(result["customer_id"]) == ["C1", "C2"]
+
+
+def test_run_goes_on_without_a_churn_model():
+    class EmptyStore:
+        def load_model(self, name):
+            raise ValueError(f"no model named {name}")
+
+    assert monthly_run.load_churn_model(EmptyStore()) is None

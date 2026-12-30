@@ -192,6 +192,9 @@ class FileStore:
     def save_retention(self, table, cutoff):
         save_table(table, f"retention_{cutoff:%Y_%m_%d}", self.monitoring)
 
+    def save_churn(self, result, cutoff):
+        save_table(result, f"churn_{cutoff:%Y_%m_%d}", self.predictions)
+
     def save_scores(self, scores, model_version, cutoff, months):
         pass
 
@@ -237,6 +240,9 @@ class DbStore:
 
     def save_retention(self, table, cutoff):
         replace_rows(self.connection, table, "retention", {"cutoff": cutoff.date()})
+
+    def save_churn(self, result, cutoff):
+        replace_rows(self.connection, result, "churn_predictions", {"cutoff": cutoff.date()})
 
     def save_scores(self, scores, model_version, cutoff, months):
         row = {key.lower(): value for key, value in scores.items()}

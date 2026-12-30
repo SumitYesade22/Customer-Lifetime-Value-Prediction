@@ -142,6 +142,14 @@ CREATE TABLE IF NOT EXISTS retention (
     PRIMARY KEY (cutoff, cohort, month_number)
 );
 
+CREATE TABLE IF NOT EXISTS churn_predictions (
+    customer_id    TEXT NOT NULL,
+    cutoff         DATE NOT NULL,
+    model_version  TEXT NOT NULL,
+    churn_risk     DOUBLE PRECISION,
+    PRIMARY KEY (customer_id, cutoff, model_version)
+);
+
 CREATE TABLE IF NOT EXISTS retrain_runs (
     run_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     judged_cutoff        DATE,

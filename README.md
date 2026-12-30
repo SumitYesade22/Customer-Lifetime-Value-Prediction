@@ -32,19 +32,24 @@ The baseline is a simple rule: "a customer will spend the same as in the last 12
 
 Customers are grouped by the quarter of their first order (a cohort). For each group, I count how many bought again in each of the next 12 months. On the synthetic data, about 16% buy in the month after their first order and about 13% in the twelfth month, averaged over the groups.
 
-## Churn study
+## Churn risk
 
-A customer churns if they bought in the last 12 months but place no delivered order in the next 6 months. This study is in the notebooks only. It is not part of the monthly run or the dashboard yet.
+A customer churns if they bought in the last 12 months but place no delivered order in the next 6 months. Every recent customer gets a risk between 0% and 100%. From 45% up, the customer is marked "at risk".
 
-| Validation, January 2024 | Simple rule (days since last order) | Logistic regression |
+The model is logistic regression with 6 features (orders, days since the last order, how late the next order is, tenure, orders in the last 90 days and the trend of the gaps between orders) and the month of the prediction.
+
+**Test on 2025**, used once, with the seven months January to July together. The simple rule marks the same number of customers, the ones with the most days since their last order.
+
+| Measure | Simple rule | Model |
 |---|---|---|
-| AUC | 0.709 | **0.769** |
-| Precision, with the same number of customers flagged | 0.67 | **0.72** |
-| Recall, with the same number of customers flagged | 0.70 | **0.75** |
+| AUC | 0.713 | **0.764** |
+| Precision | 0.67 | **0.70** |
+| Recall | 0.79 | **0.83** |
 
-- Six features are used. The new churn features did not improve the score.
-- LightGBM was only slightly higher (0.772), so the simpler model was chosen.
-- The test period (January 2025) has not been used yet.
+- The model is better than the simple rule, but not by a large amount.
+- The first model learned only from January and July, and predicted too little churn in other months. Training on every month and adding the month fixed most of this.
+- LightGBM was only slightly better than logistic regression, so the simpler model was chosen.
+- About 6 in 10 customers are marked at risk, so the dashboard lists them by predicted spend.
 
 ## What the dashboard shows
 
@@ -53,6 +58,7 @@ A customer churns if they bought in the last 12 months but place no delivered or
 | Overview | Total predicted spend, the four customer segments and what to do with each |
 | Customers | Top spenders, biggest expected drop and growth, search and CSV download |
 | Retention | How many new customers buy again in each month after their first order |
+| Churn | Customers at risk, biggest predicted spend first, with a segment filter and CSV download |
 | Model health | Past predictions compared with real spend, data drift and run history |
 | Upload data | Add new monthly files. It needs a password |
 
@@ -64,6 +70,8 @@ flowchart LR
     B --> C[Features before the cutoff date]
     C --> D[Segments]
     C --> E[LightGBM model]
+    C --> J[Churn model]
+    J --> F
     D --> F[Predictions]
     E --> F
     F --> G[Dashboard]
@@ -91,7 +99,7 @@ flowchart LR
 | Workflow | When it runs | What it does |
 |---|---|---|
 | `tests.yml` | Every push and pull request | Runs the tests. On `main`, also builds the Docker image and pushes it to Docker Hub |
-| `monthly.yml` | 3rd day of each month, or by hand | Makes new predictions, updates retention and checks for drift |
+| `monthly.yml` | 3rd day of each month, or by hand | Makes new spend and churn predictions, updates retention and checks for drift |
 | `retrain.yml` | Every quarter, or by hand | Compares a new model with the current one |
 
 - A new model is used only when a person asks for it, and the old one is kept for rollback.
@@ -123,7 +131,7 @@ python scripts/generate_synthetic.py
 python scripts/check_synthetic.py
 ```
 
-**Model.** Run the notebooks in order, from `01` to `09`. They create the processed data and the saved models. Notebook `11` covers retention, and `12` and `13` cover churn.
+**Model.** Run the notebooks in order, from `01` to `09`. They create the processed data and the saved models. Notebook `11` covers retention, and `12` to `15` cover churn. `scripts/upload_models.py` trains the churn model.
 
 **Monthly predictions**
 
@@ -162,7 +170,7 @@ streamlit run app/dashboard.py
 | Folder | Content |
 |---|---|
 | `notebooks/` | Data study, feature selection, models and test results |
-| `src/clv/` | Final code for cleaning, features, segments, training, retention and monitoring |
+| `src/clv/` | Final code for cleaning, features, segments, training, churn, retention and monitoring |
 | `pipelines/` | Monthly run and retraining |
 | `app/` | Dashboard |
 | `scripts/` | Data generation and one-time uploads |
@@ -175,5 +183,6 @@ The design is explained in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - The data is synthetic, so real customers may behave differently.
 - The target is revenue, not profit, because there is no cost data.
+- The churn model is not retrained or checked automatically yet.
 - The drift rule is simple. It also warns for normal growth and when Diwali moves to another month.
 - Next: deploy to Azure automatically, track experiments with MLflow and handle very large buyers separately.
