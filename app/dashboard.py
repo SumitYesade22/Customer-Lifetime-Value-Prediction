@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import psycopg
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -257,6 +258,30 @@ def model_health(cutoff, version):
     )
 
 
+def retention_view(cutoff):
+    st.markdown("#### Do new customers come back?")
+    try:
+        table = query("SELECT cohort, month_number, share FROM retention WHERE cutoff = %s", [cutoff])
+    except psycopg.errors.UndefinedTable:
+        table = pd.DataFrame()
+    if table.empty or not (table["month_number"] > 0).any():
+        st.info("No retention numbers for this month yet. They appear after the next monthly run.")
+        return
+
+    st.caption(
+        "Customers are grouped by the quarter of their first order. "
+        "Each box shows the share of the group that bought in that month."
+    )
+    average = table.groupby("month_number")["share"].mean()
+    shown = [month for month in (1, 6, 12) if month in average.index]
+    for card, month in zip(st.columns(len(shown)), shown):
+        label = f"Bought {month} month{'s' if month > 1 else ''} later"
+        card.metric(label, f"{average[month]:.0%}", help="Average of all groups that reached this month", border=True)
+
+    with st.container(border=True):
+        st.plotly_chart(charts.retention_heatmap(table), config={"displayModeBar": False})
+
+
 def password_ok():
     expected = io.secret("UPLOAD_PASSWORD")
     if not expected:
@@ -334,14 +359,18 @@ def main():
         st.cache_data.clear()
         st.rerun()
 
-    first, second, third, fourth = st.tabs(["Overview", "Customers", "Model health", "Upload data"])
+    first, second, third, fourth, fifth = st.tabs(
+        ["Overview", "Customers", "Retention", "Model health", "Upload data"]
+    )
     with first:
         overview(table)
     with second:
         customers(table, cutoff)
     with third:
-        model_health(cutoff, version)
+        retention_view(cutoff)
     with fourth:
+        model_health(cutoff, version)
+    with fifth:
         upload_data()
 
 

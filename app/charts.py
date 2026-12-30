@@ -79,3 +79,20 @@ def change_bars(table, limit):
     figure.update_xaxes(tickformat="+.0%", range=[-widest, widest])
     figure.update_yaxes(autorange="reversed", showgrid=False)
     return style(figure, 380)
+
+
+def retention_heatmap(table):
+    """Share of each cohort that bought again, by month after the first order."""
+    later = table[table["month_number"] > 0]
+    grid = later.pivot(index="cohort", columns="month_number", values="share")
+    labels = grid.map(lambda share: "" if share != share else f"{share:.0%}")
+    figure = go.Figure(go.Heatmap(
+        z=grid.values, x=grid.columns, y=grid.index,
+        colorscale=[[0, "#f3f7fd"], [1, BLUE]], zmin=0, showscale=False,
+        xgap=2, ygap=2, hoverongaps=False,
+        text=labels.values, texttemplate="%{text}",
+        hovertemplate="<b>%{y}</b><br>%{x} months after the first order: %{z:.1%}<extra></extra>",
+    ))
+    figure.update_xaxes(dtick=1, title="Months after the first order", showgrid=False)
+    figure.update_yaxes(autorange="reversed", showgrid=False)
+    return style(figure, 28 * len(grid) + 80)

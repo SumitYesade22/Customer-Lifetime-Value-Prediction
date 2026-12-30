@@ -5,6 +5,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
+import psycopg
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from clv import io
@@ -21,6 +23,7 @@ ROWS = {
         "customer_id": ["C1", "C2"], "spend_12m": [700.0, 400.0], "spend_last_90d": [200.0, 0.0],
         "orders_12m": [5, 1], "days_since_last_order": [10, 300],
     },
+    "SELECT cohort": {"cohort": ["2025Q1", "2025Q1"], "month_number": [0, 1], "share": [1.0, 0.25]},
     "SELECT current_version": {"current_version": ["v1"], "new_version": [None]},
     "SELECT * FROM model_metrics": {
         "model_version": ["v1"], "cutoff": [date(2025, 1, 1)], "months": [12],
@@ -76,3 +79,29 @@ def test_upload_needs_the_right_password(monkeypatch):
 
     assert not app.error
     assert "Add to database" in [button.label for button in app.button]
+
+
+def test_dashboard_shows_retention(monkeypatch):
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", fake_query)
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+
+    assert not app.exception
+    assert [metric.value for metric in app.metric if metric.label == "Bought 1 month later"] == ["25%"]
+
+
+def test_dashboard_still_works_without_the_retention_table(monkeypatch):
+    def query_without_retention(connection, query, values=None):
+        if query.startswith("SELECT cohort"):
+            raise psycopg.errors.UndefinedTable("no retention table")
+        return fake_query(connection, query, values)
+
+    monkeypatch.setattr(io, "connect", lambda autocommit=False: nullcontext())
+    monkeypatch.setattr(io, "load_query", query_without_retention)
+    st.cache_data.clear()
+
+    app = AppTest.from_file(APP, default_timeout=60).run()
+
+    assert not app.exception
+    assert any("No retention numbers" in info.value for info in app.info)
