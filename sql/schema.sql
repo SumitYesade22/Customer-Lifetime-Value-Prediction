@@ -132,6 +132,16 @@ CREATE TABLE IF NOT EXISTS drift_checks (
     PRIMARY KEY (cutoff, kind, measure)
 );
 
+CREATE TABLE IF NOT EXISTS retention (
+    cutoff        DATE NOT NULL,
+    cohort        TEXT NOT NULL,
+    month_number  INTEGER NOT NULL,
+    customers     INTEGER,
+    cohort_size   INTEGER,
+    share         DOUBLE PRECISION,
+    PRIMARY KEY (cutoff, cohort, month_number)
+);
+
 CREATE TABLE IF NOT EXISTS retrain_runs (
     run_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     judged_cutoff        DATE,
