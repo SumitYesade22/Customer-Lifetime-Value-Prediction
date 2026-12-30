@@ -189,6 +189,9 @@ class FileStore:
     def save_drift(self, table, kind, cutoff):
         save_table(table, f"{kind}_{cutoff:%Y_%m_%d}", self.monitoring)
 
+    def save_retention(self, table, cutoff):
+        save_table(table, f"retention_{cutoff:%Y_%m_%d}", self.monitoring)
+
     def save_scores(self, scores, model_version, cutoff, months):
         pass
 
@@ -231,6 +234,9 @@ class DbStore:
     def save_drift(self, table, kind, cutoff):
         table = table.assign(cutoff=cutoff.date(), kind=kind)
         replace_rows(self.connection, table, "drift_checks", {"cutoff": cutoff.date(), "kind": kind})
+
+    def save_retention(self, table, cutoff):
+        replace_rows(self.connection, table, "retention", {"cutoff": cutoff.date()})
 
     def save_scores(self, scores, model_version, cutoff, months):
         row = {key.lower(): value for key, value in scores.items()}

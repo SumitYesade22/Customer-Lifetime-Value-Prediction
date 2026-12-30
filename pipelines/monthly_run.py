@@ -14,7 +14,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from clv import clean, features, io, monitor, segment, train
+from clv import clean, features, io, monitor, retention, segment, train
 
 
 def prepare_tables(raw):
@@ -83,6 +83,7 @@ def run(store, model, segment_model, cutoff=None, replay=None):
         for cutoff in cutoffs:
             data, result = predict_month(tables, cutoff, model, segment_model)
             store.save_month(data, result, cutoff)
+            store.save_retention(retention.retention_table(tables["sales"], tables["customers"], cutoff), cutoff)
             print(f"{cutoff.date()}: {len(result):,} customers, predicted total Rs. {result['predicted_spend'].sum():,.0f}")
             report(store, tables, cutoff)
             store.log_run(cutoff, "success", len(result))
