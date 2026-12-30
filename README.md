@@ -4,13 +4,19 @@
 
 **[Live Demo](https://clv-dashboard.victoriousflower-6b31bc60.eastasia.azurecontainerapps.io)** (the first visit can take a little time, because the app sleeps when nobody uses it)
 
-This project predicts how much each customer of an online store will spend in the next 12 months. A business can use it to decide whom to reward, keep or win back.
+This project answers three questions about the customers of an online store:
 
-It is a complete system, not only a notebook: data cleaning, features, segments, a model, a monthly pipeline, monitoring, retraining, a dashboard and automatic builds.
+1. **Spend:** how much will each customer spend in the next 12 months?
+2. **Churn:** how likely is each customer to place no order in the next 6 months?
+3. **Retention:** how many new customers buy again in the months after their first order?
+
+A business can use the answers to decide whom to reward, keep or win back.
+
+It is a complete system, not only a notebook: data cleaning, features, segments, two models, a monthly pipeline, monitoring, retraining, a dashboard and automatic builds.
 
 > **The data is synthetic.** It is a made-up Indian online store (2021 to 2025, about 30,000 customers and 195,000 orders). The results show that the method and the system work. They are not proof of accuracy on real customers.
 
-## Results
+## Results: spend prediction
 
 The model was tested once on the year 2025, after all choices were made on 2024.
 
@@ -34,9 +40,16 @@ Customers are grouped by the quarter of their first order (a cohort). For each g
 
 ## Churn risk
 
-A customer churns if they bought in the last 12 months but place no delivered order in the next 6 months. Every recent customer gets a risk between 0% and 100%. From 45% up, the customer is marked "at risk".
+A customer churns if they bought in the last 12 months but place no delivered order in the next 6 months. Every recent customer gets a risk between 0% and 100%. From 45% up, the customer is marked "at risk". This limit was chosen on validation: precision of 0.70 or more, then the highest recall.
 
 The model is logistic regression with 6 features (orders, days since the last order, how late the next order is, tenure, orders in the last 90 days and the trend of the gaps between orders) and the month of the prediction.
+
+| Purpose | Cutoff dates |
+|---|---|
+| Train, for validation | Every month from January 2022 to July 2023 |
+| Validation | January to July 2024 |
+| Train, saved model | Every month from January 2022 to July 2024 |
+| Test, used once | January to July 2025 |
 
 **Test on 2025**, used once, with the seven months January to July together. The simple rule marks the same number of customers, the ones with the most days since their last order.
 
@@ -50,6 +63,7 @@ The model is logistic regression with 6 features (orders, days since the last or
 - The first model learned only from January and July, and predicted too little churn in other months. Training on every month and adding the month fixed most of this.
 - LightGBM was only slightly better than logistic regression, so the simpler model was chosen.
 - About 6 in 10 customers are marked at risk, so the dashboard lists them by predicted spend.
+- Predictions made from August to December are not tested, because their answers lie beyond the data.
 
 ## What the dashboard shows
 
@@ -62,23 +76,29 @@ The model is logistic regression with 6 features (orders, days since the last or
 | Model health | Past predictions compared with real spend, data drift and run history |
 | Upload data | Add new monthly files. It needs a password |
 
-## How it works
+## System design
 
-```mermaid
-flowchart LR
-    A[Raw tables in Postgres] --> B[Clean and join]
-    B --> C[Features before the cutoff date]
-    C --> D[Segments]
-    C --> E[LightGBM model]
-    C --> J[Churn model]
-    J --> F
-    D --> F[Predictions]
-    E --> F
-    F --> G[Dashboard]
-    F --> H[Monitoring]
-    H --> I[Retrain and compare]
-    I -->|a person approves| E
-```
+The whole system: where the code, the data and the jobs live.
+
+![System design](docs/system_design.png)
+
+The next three diagrams show which function calls which. Read them from top to bottom: an arrow goes from a function to a function that it calls.
+
+### Monthly run
+
+![Monthly run: which function calls which](docs/monthly_run_flow.png)
+
+### Training and retraining
+
+![Training and retraining: which function calls which](docs/training_flow.png)
+
+### Dashboard
+
+![Dashboard: which function calls which](docs/dashboard_flow.png)
+
+The diagrams are drawn by `python docs/draw_diagrams.py`.
+
+## How the spend model works
 
 **Cutoff date.** Features use only the 12 months before this date. The target uses only the 12 months after it. A test changes the data after the cutoff and checks that no feature changes, so the model cannot see the future.
 
@@ -92,7 +112,7 @@ flowchart LR
 
 **Segments.** K-Means on recency, frequency and spend gives four groups: Champions, Regulars, New or occasional, and Lapsed.
 
-**Model.** LightGBM with Tweedie loss. This loss suits spend data, where many customers spend nothing and a few spend a lot. It was compared with the baseline, Lasso, Random Forest and a small neural network. Using the segments inside the model did not give a clear gain, so the model does not use them.
+**Model.** LightGBM with Tweedie loss. This loss suits spend data, where many customers spend nothing and a few spend a lot. It was compared with the baseline, Lasso, Random Forest and a small neural network. Using the segments inside the model did not give a clear gain, so the model does not use them. A separate model for "New or occasional" customers was also tried (notebook `10`). It did not pass the rule that was set before looking at its result, so it was not kept.
 
 ## Automation
 
@@ -131,7 +151,7 @@ python scripts/generate_synthetic.py
 python scripts/check_synthetic.py
 ```
 
-**Model.** Run the notebooks in order, from `01` to `09`. They create the processed data and the saved models. Notebook `11` covers retention, and `12` to `15` cover churn. `scripts/upload_models.py` trains the churn model.
+**Models.** Run the notebooks in order, from `01` to `09`. They create the processed data, the segment model and the spend model. Notebook `10` is the new customer experiment, `11` covers retention, and `12` to `15` cover churn.
 
 **Monthly predictions**
 
@@ -140,6 +160,8 @@ python pipelines/monthly_run.py
 python pipelines/monthly_run.py --cutoff 2025-03-01
 python pipelines/monthly_run.py --replay 2025
 ```
+
+The monthly run skips churn until `data/processed/churn_model.joblib` exists. `scripts/upload_models.py` creates it: it trains the churn model first and then uploads all models, so it needs `DATABASE_URL` to finish. Use `--train-churn` to train it again.
 
 **Retraining**
 
@@ -176,6 +198,7 @@ streamlit run app/dashboard.py
 | `scripts/` | Data generation and one-time uploads |
 | `sql/` | Database tables |
 | `tests/` | Automated tests |
+| `docs/` | System design diagrams and the script that draws them |
 
 The design is explained in [ARCHITECTURE.md](ARCHITECTURE.md).
 

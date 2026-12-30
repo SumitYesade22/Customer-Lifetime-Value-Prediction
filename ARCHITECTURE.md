@@ -2,9 +2,11 @@
 
 ## 1. Goal
 
-Predict how much each customer of an online store will spend in the next 12 months, so the business can decide who to retain, reward or win back. Predictions refresh every month as new orders arrive.
+Predict how much each customer of an online store will spend in the next 12 months, so the business can decide who to retain, reward or win back. It also gives each recent customer a churn risk, and shows how many new customers buy again. Everything refreshes every month as new orders arrive.
 
-- **Target:** net revenue in the 12 months after a cutoff date ("12-month CLV").
+- **Spend target:** net revenue in the 12 months after a cutoff date ("12-month CLV").
+- **Churn target:** no delivered order in the 6 months after a cutoff date (section 11).
+- **Retention:** a count of repeat buyers per cohort, with no model (section 12).
 - **Scope:** this is future *revenue*, not profit, because there is no cost data.
 
 ## 2. Dataset
@@ -28,13 +30,20 @@ calendar_events and cpi_monthly are matched by date.
 ## 3. System overview
 
 ```
- Raw tables --> Validate --> Clean and join --> Features as of cutoff --> Segment
-                                                                             |
- Dashboard <-- Predictions <-- Score <-- Best model <-- Train and compare <--+
-                    |                        ^
-                    v                        |
-                 Monitor ----------------> Retrain if needed
+ Raw tables --> Validate --> Clean and join --> Features as of cutoff
+                                   |                     |
+                                   |                     +--> Segments ----------+
+                                   |                     +--> Spend model -------+--> Results --> Dashboard
+                                   |                     +--> Churn model -------+
+                                   |                                             |
+                                   +--> Retention table -------------------------+
+
+ Predictions --> Monitor the spend model --> Retrain and compare --> a person approves
 ```
+
+![System design](docs/system_design.png)
+
+Diagrams that show which function calls which are in the [README](README.md#system-design).
 
 Everything is built and tested locally first. The same code then runs in the cloud. Only `io.py`, which loads and saves data, should need to change.
 
@@ -43,16 +52,17 @@ Everything is built and tested locally first. The same code then runs in the clo
 | Need | Tool | Stage |
 |---|---|---|
 | Data work | Python, pandas | Local |
-| Charts | matplotlib, seaborn, Jupyter | Local |
+| Charts | matplotlib, seaborn, Jupyter; Plotly in the dashboard | Local |
 | Models | scikit-learn, LightGBM | Local |
 | Explanations | SHAP | Local |
 | Tests | pytest | Local |
 | Code history | Git, GitHub | From day one |
 | Database | Neon Postgres (free: 1 GB per project) | Cloud |
-| Experiment tracking | MLflow on DagsHub (confirm limits at setup) | Cloud |
+| Experiment tracking | MLflow on DagsHub (planned, not built) | Cloud |
 | Monthly automation | GitHub Actions, public repo (schedule stops after 60 days without repo activity) | Cloud |
 | Dashboard | Streamlit on Azure Container Apps (scales to zero when unused) | Cloud |
 | Packaging | Docker | Last |
+| Tests and image build | GitHub Actions, Docker Hub | Cloud |
 
 Free-tier limits were checked in December 2026.
 
@@ -68,7 +78,7 @@ Free-tier limits were checked in December 2026.
 | Impossible values | Set to missing, and count them |
 | Test orders | Remove |
 | Cancelled or refused orders | Exclude from revenue |
-| Very large buyers | Keep; add `is_bulk_buyer` |
+| Very large buyers | Keep; an `is_bulk_buyer` flag is planned, not built |
 | Products missing from the product list | Keep the sale; category = "Unknown" |
 
 **Net revenue** = `selling_price x quantity` - coupon share - refunds, for delivered orders. Shipping is excluded.
@@ -79,6 +89,8 @@ Free-tier limits were checked in December 2026.
 Every cleaning step reports rows and revenue before and after.
 
 ## 6. Time split
+
+This is the split of the spend model. The churn model has its own split (section 11).
 
 Features use only the 12 months before the cutoff. The target uses only the 12 months from the cutoff onwards. A customer is included if they had a delivered order in the feature window.
 
@@ -138,6 +150,8 @@ Lasso, Random Forest and LightGBM were also tuned on training folds. The wider L
 
 Result: A. B changed almost nothing, and C was about 1% better on MAE but slightly worse on ranking, which is not a clear win for four models.
 
+**New customer experiment** (`10_new_customers.ipynb`): a separate model with features of the first order, only for the "New or occasional" segment. It had to pass a rule written before looking at the result. It did not, so it is not used.
+
 ## 10. Evaluation
 
 | Metric | Question answered |
@@ -162,15 +176,57 @@ SHAP explains the model's predictions. It does not prove real-world cause and ef
 
 Weak spots: customers with one order, and the "New or occasional" segment, where the model's MAE is worse than the baseline's.
 
-## 11. Monthly pipeline
+## 11. Churn risk
+
+**Question:** will a customer who bought in the last 12 months place no delivered order in the next 6 months? The code is in `churn.py`.
+
+- **Features (6):** orders, days since the last order, late ratio, tenure, orders in the last 90 days and the trend of the gaps between orders. The month of the cutoff is also given to the model.
+- **Model:** logistic regression, tuned on AUC with all rows of one customer in the same fold. LightGBM was only slightly better, so the simpler model was chosen.
+- **Training rows:** every month whose 6-month window has finished.
+- **Risk limit:** 45%. From there up, a customer is "at risk". Chosen on validation: precision of 0.70 or more, then the highest recall.
+
+| Purpose | Cutoff dates |
+|---|---|
+| Train, for validation | Every month from January 2022 to July 2023 |
+| Validation | January to July 2024 |
+| Train, saved model | Every month from January 2022 to July 2024 |
+| Test (used once) | January to July 2025 |
+
+The first model learned only from January and July, and predicted too little churn in other months. Training on every month and adding the month mostly fixed this (`14_churn_all_months.ipynb`).
+
+**Result on the test months** (synthetic data, `15_churn_test.ipynb`, used once). The simple rule marks the same number of customers, those with the most days since their last order.
+
+| Measure | Simple rule | Model |
+|---|---|---|
+| AUC | 0.713 | 0.764 |
+| Accuracy | 0.667 | 0.710 |
+| Precision | 0.669 | 0.702 |
+| Recall | 0.793 | 0.831 |
+| F1 | 0.726 | 0.761 |
+
+Weak spots: the gain over the simple rule is modest, precision is below 0.70 in some months, and predictions made from August to December are not tested.
+
+## 12. Retention
+
+A cohort is the group of customers whose first delivered order was in the same quarter. For each cohort, `retention.py` counts how many bought in each of the 12 months after their first order.
+
+- Only orders before the cutoff are used.
+- Only customers who signed up from 2021 are counted, because the first order of an older customer is not in the data.
+- A month is shown only when every customer of the cohort has had time to reach it.
+
+## 13. Monthly pipeline
 
 For each new month:
 
-1. Load and validate the data. Stop if checks fail.
+1. Load the raw tables, clean them and check them. Stop if checks fail.
 2. Build features from the last 12 months.
-3. Predict the next 12 months for all eligible customers and save the results.
-4. Run monitoring checks.
-5. Every quarter, train a challenger and compare it with the current model.
+3. Predict the spend and segment of every eligible customer and save them.
+4. Build the retention table and save it.
+5. Predict churn risk and save it. This step is skipped, with a message, if no churn model is saved.
+6. Run monitoring checks on the spend model.
+7. Record the run as success or failed.
+
+Retraining is a separate job. Every quarter it trains a challenger for the spend model and compares it with the current one.
 
 Re-running a month must replace its data, not duplicate it.
 
@@ -183,6 +239,8 @@ Re-running a month must replace its data, not duplicate it.
 | Data quality, and feature drift against the same month last year | Immediately |
 | Do customers ranked highly spend more in their first 3 months? | After 3 months |
 | Full evaluation | After 12 months |
+
+These checks are for the spend model. The churn model is not checked or retrained automatically yet.
 
 **Fair retraining comparison at month `T`**
 
@@ -201,7 +259,7 @@ New monthly files are uploaded on the dashboard as CSV.
 3. Add the rows to the database. Uploading the same file again must not create duplicates.
 4. The monthly run then makes the new predictions.
 
-## 12. Database tables (cloud stage)
+## 14. Database tables (cloud stage)
 
 The database keeps the **raw** input tables, and every run cleans them with `clean.py`. This way a cleaning rule can change without losing the original values, and a new return can be matched to an old order.
 
@@ -218,13 +276,15 @@ The database keeps the **raw** input tables, and every run cleans them with `cle
 | `predictions` | Output | Customer + cutoff + model version |
 | `model_metrics` | Output | Model version + cutoff + months checked (3 or 12) |
 | `drift_checks` | Output | Cutoff + check + measure |
+| `retention` | Output | Cutoff + cohort + month number |
+| `churn_predictions` | Output | Customer + cutoff + model version |
 | `retrain_runs` | Output | Retraining run: scores and decision |
-| `saved_models` | Model | Model name (current, backup, segments) |
+| `saved_models` | Model | Model name (spend, its backup, segments, churn) |
 | `pipeline_runs` | Output | Pipeline run |
 
 The 2021-2025 files are uploaded once. After that only new data is added. The files in `_ground_truth/` are never uploaded.
 
-## 13. Build steps
+## 15. Build steps
 
 | Step | Done when |
 |---|---|
@@ -237,37 +297,46 @@ The 2021-2025 files are uploaded once. After that only new data is added. The fi
 | 7. Evaluate and explain | Test used once; results in README |
 | **Milestone 1** | **Complete ML project, runs locally** |
 | 8. Monthly script | 2025 replays locally with one command per month |
-| 9. Database and tracking | Same script works with Neon and MLflow |
+| 9. Database and tracking | Same script works with Neon (MLflow is not built yet) |
 | 10. Automation and monitoring | GitHub Actions run succeeds; planned change is detected |
 | 11. Dashboard | Public link works |
 | 12. Finish | Docker, README and diagram done |
+| 13. Churn and retention | Churn tested once; both shown on the dashboard |
 | **Milestone 2** | **Live end-to-end system** |
 
-## 14. Planned folder structure
+## 16. Folder structure
 
 ```
 CLTV/
   data/
     synthetic/       raw store tables (the project data)
-    processed/       cleaned tables and features
+    processed/       cleaned tables, features and saved models
     raw/             real data used to build the synthetic store
-  scripts/           data generation
-  notebooks/         EDA only
+  scripts/           data generation and one-time uploads
+  notebooks/         data study, feature selection, models and tests
   src/clv/
     io.py            load and save data
-    clean.py  features.py  segment.py
-    train.py         train the model and predict
-    evaluate.py  monitor.py
-  pipelines/         monthly_run.py
+    clean.py         cleaning rules
+    features.py      features and target for a cutoff
+    segment.py       RFM segments
+    train.py         train the spend model and predict
+    churn.py         churn features, training and risk
+    retention.py     cohort retention table
+    evaluate.py      scores
+    monitor.py       drift and accuracy checks
+    insights.py      tables for the dashboard
+    upload.py        checks for uploaded CSV files
+  pipelines/         monthly_run.py, retrain.py
   sql/               table definitions
   app/               Streamlit dashboard
   tests/
+  docs/              system design diagrams
   .github/workflows/
 ```
 
-## 15. Progress and remaining work
+## 17. Progress and remaining work
 
-**Done:** notebooks 01-09, and `io.py`, `clean.py`, `features.py`, `segment.py`, `train.py` and `evaluate.py` in `src/clv/` with tests.
+**Done:** notebooks 01-15, and the code in `src/clv/` with tests.
 
 **Monthly script (step 8)**
 
@@ -280,6 +349,13 @@ CLTV/
 
 - [x] `monitor.py`: feature drift and a single-month check on orders, customers and revenue (both warn above a 20% change), the 3-month ranking check, and the full check after 12 months. Data quality checks are in `clean.py`.
 - [ ] The 20% rule does not flag the planned July 2024 change cleanly. The single-month check warns from November 2024, but it also warns for normal growth (2023) and when Diwali moves to another month. Decide on a better drift rule.
+
+**Churn and retention (step 13)**
+
+- [x] `retention.py`, the `retention` table, the monthly run and the Retention tab.
+- [x] `churn.py`, the `churn_predictions` table, the monthly run and the Churn tab. Tested once on 2025.
+- [ ] Drift and accuracy checks for the churn model.
+- [ ] Retraining of the churn model.
 
 **Database and tracking (step 9)**
 
@@ -303,7 +379,7 @@ Training and comparison are automatic. Deploying the new model needs a person's 
 - [x] `monthly.yml` runs the monthly script on the 3rd of every month.
 - [ ] Add the `DATABASE_URL` secret on GitHub and check the first run of both workflows.
 - [x] Streamlit dashboard (`app/dashboard.py`): predictions, segments, customer lists and monitoring results. Reads the database. Deployed on Azure Container Apps.
-- [x] Password-protected CSV upload on the dashboard (section 11): every file is checked with the cleaning rules, only rows with new IDs are added, all or nothing. Changes to existing rows are not applied.
+- [x] Password-protected CSV upload on the dashboard (section 13): every file is checked with the cleaning rules, only rows with new IDs are added, all or nothing. Changes to existing rows are not applied.
 - [ ] Optional: a "run now" button after an upload.
 
 **Finish (step 12)**
@@ -311,7 +387,7 @@ Training and comparison are automatic. Deploying the new model needs a person's 
 - [x] README with the results, saying the data is synthetic.
 - [x] `Dockerfile` for the dashboard. `tests.yml` builds the image and pushes it to Docker Hub.
 - [ ] Update the Azure app automatically after a new image is pushed.
-- [x] System diagram (in the README).
+- [x] System design diagrams in the README, drawn by `docs/draw_diagrams.py`.
 
 **Planned earlier but not built yet: decide whether to add or remove**
 
